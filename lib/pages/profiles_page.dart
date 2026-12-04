@@ -13,6 +13,7 @@ import 'dart:convert';
 import '../services/auth_service.dart';
 import '../services/permission_service.dart';
 import '../services/role_service.dart';
+import '../services/scholarship_service.dart';
 import '../services/organization_context_service.dart';
 import '../services/organization_storage_service.dart';
 import '../widgets/role_manager_widget.dart';
@@ -122,12 +123,20 @@ class _ProfilesPageState extends State<ProfilesPage> {
         debugPrint('Nao foi possivel carregar papeis adicionais: $e');
       }
 
+      var scholarships = <String, AthleteScholarship>{};
+      try {
+        scholarships = await ScholarshipService().fetchAll();
+      } catch (e) {
+        debugPrint('Nao foi possivel carregar bolsas: $e');
+      }
+
       for (final profile in loadedProfiles) {
         final userId = (profile['id'] ?? '').toString().trim();
         final primaryRole = (profile['user_type'] ?? 'member').toString();
         final roles = rolesByUser[userId] ?? <String>[];
         if (!roles.contains(primaryRole)) roles.add(primaryRole);
         profile['active_roles'] = roles.toSet().toList();
+        profile['scholarship'] = scholarships[userId];
       }
 
       setState(() {
@@ -3134,6 +3143,9 @@ class _ProfilesPageState extends State<ProfilesPage> {
     final gender = (profile['gender'] ?? '').toString();
     final coachTeamGender = (profile['coach_team_gender'] ?? '').toString();
     final isActive = _isProfileActive(profile);
+    final scholarship = profile['scholarship'] is AthleteScholarship
+        ? profile['scholarship'] as AthleteScholarship
+        : null;
 
     final cardColor = isActive ? olympusBlue : Colors.grey;
 
@@ -3239,6 +3251,15 @@ class _ProfilesPageState extends State<ProfilesPage> {
                                   icon: Icons.block_rounded,
                                   label: 'Inativo',
                                   color: Colors.redAccent,
+                                ),
+                              if (isAthlete && scholarship != null)
+                                _buildBadge(
+                                  icon: Icons.school_rounded,
+                                  label: scholarship.isPartial &&
+                                          scholarship.monthlyValue != null
+                                      ? '${scholarship.label} · R\$ ${scholarship.monthlyValue!.toStringAsFixed(2).replaceAll('.', ',')}'
+                                      : scholarship.label,
+                                  color: const Color(0xFF73E2A7),
                                 ),
                               if (gender.isNotEmpty)
                                 _buildBadge(
@@ -3778,6 +3799,8 @@ class _ProfileFormDialogState extends State<ProfileFormDialog> {
   String _selectedUserType = 'member';
   String _selectedGender = '';
   String _selectedPosition = '';
+  ScholarshipType _scholarshipType = ScholarshipType.none;
+  late TextEditingController _scholarshipValueController;
   XFile? _selectedImage;
   bool _isLoading = false;
   bool _isFetchingCep = false;
@@ -3855,7 +3878,130 @@ class _ProfileFormDialogState extends State<ProfileFormDialog> {
     _selectedUserType = widget.profile?['user_type'] ?? 'member';
     _selectedGender = widget.profile?['gender'] ?? '';
     _selectedPosition = widget.profile?['court_position'] ?? '';
+    final scholarship = widget.profile?['scholarship'] is AthleteScholarship
+        ? widget.profile!['scholarship'] as AthleteScholarship
+        : null;
+    _scholarshipType = scholarship?.type ?? ScholarshipType.none;
+    _scholarshipValueController = TextEditingController(
+      text: scholarship?.monthlyValue == null
+          ? ''
+          : scholarship!.monthlyValue!.toStringAsFixed(2).replaceAll('.', ','),
+    );
     _zipCodeController.addListener(_onZipCodeChanged);
+  }
+
+  bool get _canEditScholarship =>
+      widget.profile != null &&
+      _selectedUserType == 'athlete' &&
+      (widget.profile?['id'] ?? '').toString().isNotEmpty;
+
+  double? _parseScholarshipValue() {
+    final cleaned = _scholarshipValueController.text
+        .replaceAll(RegExp(r'[^\d,\.]'), '')
+        .replaceAll('.', '')
+        .replaceAll(',', '.');
+    return double.tryParse(cleaned);
+  }
+
+  Widget _buildScholarshipSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Icon(Icons.school_rounded, color: olympusGold, size: 20),
+            const SizedBox(width: 8),
+            Text(
+              'Bolsa',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: olympusBlue,
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Text(
+              '(visível só para o admin)',
+              style: TextStyle(fontSize: 11, color: Colors.grey),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<ScholarshipType>(
+          value: _scholarshipType,
+          decoration: _inputDecoration(
+            'Tipo de bolsa',
+            Icons.school_outlined,
+            olympusGold,
+          ),
+          items: ScholarshipType.values
+              .map(
+                (type) => DropdownMenuItem(
+                  value: type,
+                  child: Text(ScholarshipService.labelFor(type)),
+                ),
+              )
+              .toList(),
+          onChanged: (value) => setState(
+            () => _scholarshipType = value ?? ScholarshipType.none,
+          ),
+        ),
+        if (_scholarshipType == ScholarshipType.full)
+          const Padding(
+            padding: EdgeInsets.only(top: 6, left: 4),
+            child: Text(
+              'Não recebe cobrança de mensalidade.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ),
+        if (_scholarshipType == ScholarshipType.partial) ...[
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _scholarshipValueController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: _inputDecoration(
+              'Valor da mensalidade (R\$) *',
+              Icons.payments_outlined,
+              olympusGold,
+            ),
+            validator: (_) {
+              if (_scholarshipType != ScholarshipType.partial) return null;
+              final value = _parseScholarshipValue();
+              if (value == null || value <= 0) {
+                return 'Informe o valor da mensalidade';
+              }
+              return null;
+            },
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 6, left: 4),
+            child: Text(
+              'A mensalidade deste atleta será lançada com este valor.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _saveScholarship() async {
+    if (!_canEditScholarship) return;
+    final athleteId = widget.profile!['id'].toString();
+    final profileOrganizationId =
+        (widget.profile!['organization_id'] ?? '').toString();
+    final organizationId = profileOrganizationId.isNotEmpty
+        ? profileOrganizationId
+        : OrganizationContextService.instance.currentId;
+    await ScholarshipService().save(
+      athleteId: athleteId,
+      organizationId: organizationId,
+      type: _scholarshipType,
+      monthlyValue: _scholarshipType == ScholarshipType.partial
+          ? _parseScholarshipValue()
+          : null,
+    );
   }
 
   void _onZipCodeChanged() {
@@ -4274,6 +4420,7 @@ class _ProfileFormDialogState extends State<ProfileFormDialog> {
                       onChanged: (value) =>
                           setState(() => _selectedPosition = value ?? ''),
                     ),
+                  if (_canEditScholarship) _buildScholarshipSection(),
                   const SizedBox(height: 16),
                   Row(
                     children: [
@@ -4555,6 +4702,21 @@ class _ProfileFormDialogState extends State<ProfileFormDialog> {
       'state': _stateController.text.trim().toUpperCase(),
       if (avatarUrl != null && avatarUrl.isNotEmpty) 'avatar_url': avatarUrl,
     };
+    try {
+      await _saveScholarship();
+    } catch (e) {
+      debugPrint('Erro ao salvar bolsa: $e');
+      if (mounted) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erro ao salvar a bolsa: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+      return;
+    }
     await widget.onSave(data);
     if (mounted) Navigator.pop(context);
   }
@@ -4575,6 +4737,7 @@ class _ProfileFormDialogState extends State<ProfileFormDialog> {
     _cityController.dispose();
     _stateController.dispose();
     _avatarUrlController.dispose();
+    _scholarshipValueController.dispose();
     super.dispose();
   }
 }

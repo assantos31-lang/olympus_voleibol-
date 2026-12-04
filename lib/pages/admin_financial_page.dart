@@ -9,6 +9,7 @@ import '../models/financial_record_model.dart';
 import '../services/financial_access_service.dart';
 import '../services/olympus_memory_cache.dart';
 import '../services/organization_context_service.dart';
+import '../services/scholarship_service.dart';
 import '../theme/olympus_theme.dart';
 
 class AdminFinancialPage extends StatefulWidget {
@@ -27,6 +28,7 @@ class _AdminFinancialPageState extends State<AdminFinancialPage> {
   List<FinancialRecord> _dashboardRecords = [];
   Map<String, Map<String, dynamic>> _athleteData = {};
   List<Map<String, dynamic>> _athletes = [];
+  Map<String, AthleteScholarship> _scholarships = {};
   final List<Map<String, String>> _pixKeyModels = [];
   RealtimeChannel? _financialRecordsChannel;
   final Set<String> _notifiedReceiptRecordIds = {};
@@ -957,6 +959,57 @@ Por favor, regularize quando puder. Se ja realizou o pagamento, envie o comprova
     } catch (e) {
       debugPrint('Erro atletas: $e');
     }
+    await _loadScholarships();
+  }
+
+  Future<void> _loadScholarships() async {
+    try {
+      final scholarships = await ScholarshipService().fetchAll();
+      if (mounted) setState(() => _scholarships = scholarships);
+    } catch (e) {
+      debugPrint('Erro bolsas: $e');
+    }
+  }
+
+  /// Valor da mensalidade para o atleta considerando a bolsa.
+  /// Retorna null quando o atleta tem Bolsa Integral (nao cobrar).
+  double? _monthlyValueFor(String athleteId, double baseValue) {
+    final scholarship = _scholarships[athleteId];
+    if (scholarship == null) return baseValue;
+    if (scholarship.isFull) return null;
+    if (scholarship.isPartial && scholarship.monthlyValue != null) {
+      return scholarship.monthlyValue;
+    }
+    return baseValue;
+  }
+
+  String _scholarshipSummary(Iterable<String> athleteIds) {
+    final full = <String>[];
+    final partial = <String>[];
+    final namesById = {
+      for (final athlete in _athletes)
+        athlete['id'].toString(): (athlete['full_name'] ?? '').toString(),
+    };
+    for (final id in athleteIds) {
+      final scholarship = _scholarships[id];
+      if (scholarship == null) continue;
+      final name = namesById[id] ?? 'Atleta';
+      if (scholarship.isFull) {
+        full.add(name);
+      } else if (scholarship.isPartial && scholarship.monthlyValue != null) {
+        partial.add(
+          '$name (R\$ ${scholarship.monthlyValue!.toStringAsFixed(2).replaceAll('.', ',')})',
+        );
+      }
+    }
+    final lines = <String>[];
+    if (full.isNotEmpty) {
+      lines.add('Bolsa Integral, não serão cobrados: ${full.join(', ')}');
+    }
+    if (partial.isNotEmpty) {
+      lines.add('Bolsa Parcial, valor próprio: ${partial.join(', ')}');
+    }
+    return lines.join('\n');
   }
 
   bool get _isViewingOverdueRecords => _selectedStatus == 'overdue';
@@ -1889,6 +1942,13 @@ Por favor, regularize quando puder. Se ja realizou o pagamento, envie o comprova
     String? selectedPixKeyModel;
     String selectedPixKeyType = 'cpf';
 
+    Iterable<String> currentTargetIds() {
+      if (selectedAthleteId == null) return const [];
+      if (selectedAthleteId != 'all') return [selectedAthleteId!];
+      if (selectMultipleUsers) return selectedAthleteIds;
+      return _athletes.map((athlete) => athlete['id'].toString());
+    }
+
     Future<void> showAddPixKeyModelDialog(StateSetter setDialogState) async {
       final modelNameController = TextEditingController();
       final modelPixKeyController = TextEditingController();
@@ -2455,6 +2515,44 @@ Por favor, regularize quando puder. Se ja realizou o pagamento, envie o comprova
                       },
                     ),
                   ),
+                  if (selectedType == 'monthly')
+                    Builder(
+                      builder: (context) {
+                        final summary =
+                            _scholarshipSummary(currentTargetIds());
+                        if (summary.isEmpty) return const SizedBox.shrink();
+                        return Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(top: 8),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE3F2FD),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFF90CAF9)),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(
+                                Icons.school_rounded,
+                                size: 16,
+                                color: Color(0xFF1565C0),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  summary,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: Color(0xFF0D47A1),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
                   const SizedBox(height: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -2925,6 +3023,29 @@ Por favor, regularize quando puder. Se ja realizou o pagamento, envie o comprova
                         : pixDescription;
 
                     List<Map<String, dynamic>> insertedRecords = [];
+                    final baseValue = double.parse(numericValue);
+                    final isMonthly = selectedType == 'monthly';
+                    // Mensalidade respeita a bolsa: Integral nao cobra,
+                    // Parcial usa o valor proprio do atleta.
+                    if (isMonthly) await _loadScholarships();
+                    double? valueFor(String athleteId) => isMonthly
+                        ? _monthlyValueFor(athleteId, baseValue)
+                        : baseValue;
+
+                    if (selectedAthleteId != 'all' &&
+                        valueFor(selectedAthleteId!) == null) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Atleta com Bolsa Integral (100%): mensalidade não lançada.',
+                            ),
+                            backgroundColor: Colors.orange,
+                          ),
+                        );
+                      }
+                      return;
+                    }
 
                     if (selectedAthleteId == 'all') {
                       final targetAthletes = selectMultipleUsers
@@ -2938,11 +3059,15 @@ Por favor, regularize quando puder. Se ja realizou o pagamento, envie o comprova
                           : _athletes;
 
                       final records = targetAthletes
+                          .where(
+                            (athlete) =>
+                                valueFor(athlete['id'].toString()) != null,
+                          )
                           .map(
                             (athlete) => {
                               'athlete_id': athlete['id'],
                               'type': selectedType,
-                              'value': double.parse(numericValue),
+                              'value': valueFor(athlete['id'].toString()),
                               'description': finalDescription,
                               'pix_key': pixKeyController.text.trim(),
                               'pix_key_type': selectedPixKeyType,
@@ -2955,20 +3080,22 @@ Por favor, regularize quando puder. Se ja realizou o pagamento, envie o comprova
                           )
                           .toList();
 
-                      final response = await _supabase
-                          .from('financial_records')
-                          .insert(records)
-                          .select();
+                      if (records.isNotEmpty) {
+                        final response = await _supabase
+                            .from('financial_records')
+                            .insert(records)
+                            .select();
 
-                      insertedRecords = List<Map<String, dynamic>>.from(
-                        response,
-                      );
+                        insertedRecords = List<Map<String, dynamic>>.from(
+                          response,
+                        );
+                      }
                     } else {
                       final response =
                           await _supabase.from('financial_records').insert({
                         'athlete_id': selectedAthleteId,
                         'type': selectedType,
-                        'value': double.parse(numericValue),
+                        'value': valueFor(selectedAthleteId!),
                         'description': finalDescription,
                         'pix_key': pixKeyController.text.trim(),
                         'pix_key_type': selectedPixKeyType,
@@ -3012,10 +3139,19 @@ Por favor, regularize quando puder. Se ja realizou o pagamento, envie o comprova
                     }
 
                     if (mounted) {
+                      final skippedFull = isMonthly
+                          ? currentTargetIds()
+                              .where((id) => _scholarships[id]?.isFull == true)
+                              .length
+                          : 0;
                       Navigator.pop(context);
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('✅ Registro cadastrado!'),
+                        SnackBar(
+                          content: Text(
+                            skippedFull > 0
+                                ? '✅ ${insertedRecords.length} registro(s) cadastrado(s). $skippedFull com Bolsa Integral não cobrado(s).'
+                                : '✅ Registro cadastrado!',
+                          ),
                           backgroundColor: Colors.green,
                         ),
                       );
