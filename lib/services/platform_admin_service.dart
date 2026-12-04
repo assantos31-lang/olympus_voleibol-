@@ -31,7 +31,9 @@ class PlatformAdminService {
           .from('organizations')
           .select('id, slug, name, status, is_active, branding, created_at')
           .order('name'),
-      _client.from('organization_subscriptions').select(
+      _client
+          .from('organization_subscriptions')
+          .select(
             'organization_id, plan_code, status, max_users, max_storage_mb, trial_ends_at, current_period_ends_at',
           ),
     ]);
@@ -53,8 +55,9 @@ class PlatformAdminService {
         .map(
           (organization) => <String, dynamic>{
             ...organization,
-            'subscription': subscriptionsByOrganization[
-                    (organization['id'] ?? '').toString()] ??
+            'subscription':
+                subscriptionsByOrganization[(organization['id'] ?? '')
+                    .toString()] ??
                 const <String, dynamic>{},
             'metrics': Map<String, dynamic>.from(
               dashboard[(organization['id'] ?? '').toString()] as Map? ??
@@ -272,6 +275,39 @@ class PlatformAdminService {
         'p_plan_code': planCode,
         'p_max_users': maxUsers,
       },
+    );
+    OrganizationFeatureService.instance.invalidate();
+    PermissionService.clearCache();
+  }
+
+  Future<void> archiveOrganization({
+    required String organizationId,
+    required String name,
+  }) async {
+    await _client.rpc(
+      'platform_archive_organization_v1',
+      params: {'p_organization_id': organizationId, 'p_name': name},
+    );
+    OrganizationFeatureService.instance.invalidate();
+    PermissionService.clearCache();
+  }
+
+  Future<void> restoreOrganization(String organizationId) async {
+    await _client.rpc(
+      'platform_restore_organization_v1',
+      params: {'p_organization_id': organizationId},
+    );
+    OrganizationFeatureService.instance.invalidate();
+    PermissionService.clearCache();
+  }
+
+  Future<void> deleteOrganization({
+    required String organizationId,
+    required String name,
+  }) async {
+    await _client.rpc(
+      'platform_delete_organization_v1',
+      params: {'p_organization_id': organizationId, 'p_name': name},
     );
     OrganizationFeatureService.instance.invalidate();
     PermissionService.clearCache();

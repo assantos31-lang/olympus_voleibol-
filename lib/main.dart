@@ -271,6 +271,20 @@ Future<void> main() async {
           .resolvePlatformSpecificImplementation<
               AndroidFlutterLocalNotificationsPlugin>()
           ?.createNotificationChannel(channel);
+
+      // Remove reminders scheduled by older versions of the Financeiro page.
+      // Push notifications are handled by the server and remain unaffected.
+      const legacyFinancialTitles = {
+        'Pagamento próximo do vencimento',
+        'Pagamento vence hoje',
+        'Pagamento em atraso',
+      };
+      for (final request in await flutterLocalNotificationsPlugin
+          .pendingNotificationRequests()) {
+        if (legacyFinancialTitles.contains(request.title)) {
+          await flutterLocalNotificationsPlugin.cancel(request.id);
+        }
+      }
     } catch (error) {
       debugPrint('Notificações locais indisponíveis na inicialização: $error');
     }

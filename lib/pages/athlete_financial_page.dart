@@ -5,9 +5,6 @@ import 'dart:ui';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:timezone/data/latest.dart' as tz_data;
-import 'package:timezone/timezone.dart' as tz;
 import '../models/financial_record_model.dart';
 import '../services/permission_service.dart';
 import '../services/olympus_memory_cache.dart';
@@ -31,9 +28,6 @@ class _AthleteFinancialPageState extends State<AthleteFinancialPage> {
   final _supabase = Supabase.instance.client;
   final _picker = ImagePicker();
   final PermissionService _permissionService = PermissionService();
-  final FlutterLocalNotificationsPlugin _localNotifications =
-      FlutterLocalNotificationsPlugin();
-  bool _notificationsReady = false;
   final ScrollController _parallaxScrollController = ScrollController();
   double _parallaxOffset = 0;
   List<FinancialRecord> _records = [];
@@ -60,7 +54,6 @@ class _AthleteFinancialPageState extends State<AthleteFinancialPage> {
   void initState() {
     super.initState();
     _parallaxScrollController.addListener(_handleParallaxScroll);
-    _initFinancialNotifications();
     _markFinancialAsViewed();
     _restoreAthleteFinancialCache();
     _loadFinancialFilters();
@@ -227,7 +220,6 @@ class _AthleteFinancialPageState extends State<AthleteFinancialPage> {
       });
       _calculateCounters();
       _saveAthleteFinancialCache();
-      await _scheduleFinancialNotifications();
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
@@ -273,193 +265,6 @@ class _AthleteFinancialPageState extends State<AthleteFinancialPage> {
       _overdueCount = overdue;
       _newBillsCount = newBills;
     });
-  }
-
-  Future<void> _initFinancialNotifications() async {
-    try {
-      tz_data.initializeTimeZones();
-
-      const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-      const iosInit = DarwinInitializationSettings(
-        requestAlertPermission: true,
-        requestBadgePermission: true,
-        requestSoundPermission: true,
-      );
-
-      const initSettings = InitializationSettings(
-        android: androidInit,
-        iOS: iosInit,
-      );
-
-      await _localNotifications.initialize(initSettings);
-
-      final androidPlugin =
-          _localNotifications.resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>();
-      await androidPlugin?.requestNotificationsPermission();
-
-      final iosPlugin =
-          _localNotifications.resolvePlatformSpecificImplementation<
-              IOSFlutterLocalNotificationsPlugin>();
-      await iosPlugin?.requestPermissions(
-        alert: true,
-        badge: true,
-        sound: true,
-      );
-
-      _notificationsReady = true;
-      await _scheduleFinancialNotifications();
-    } catch (e) {
-      debugPrint('Erro ao inicializar notificações financeiras: $e');
-    }
-  }
-
-  NotificationDetails _financialNotificationDetails({required bool isOverdue}) {
-    final androidDetails = AndroidNotificationDetails(
-      'financial_due_notifications',
-      'Financeiro',
-      channelDescription:
-          'Lembretes de vencimento, pendências e atrasos financeiros.',
-      importance: Importance.high,
-      priority: Priority.high,
-      color: isOverdue ? Colors.red : olympusGold,
-      icon: '@mipmap/ic_launcher',
-    );
-
-    const iosDetails = DarwinNotificationDetails(
-      presentAlert: true,
-      presentBadge: true,
-      presentSound: true,
-    );
-
-    return NotificationDetails(android: androidDetails, iOS: iosDetails);
-  }
-
-  bool _hasReceipt(FinancialRecord record) {
-    final receiptUrl = record.receiptUrl;
-    return receiptUrl != null && receiptUrl.trim().isNotEmpty;
-  }
-
-  bool _shouldNotifyRecord(FinancialRecord record) {
-    if (record.status == 'approved') return false;
-
-    // Se o atleta já anexou comprovante, não cobrar novamente.
-    if (record.status == 'pending' && _hasReceipt(record)) return false;
-
-    return true;
-  }
-
-  int _notificationIdFor(FinancialRecord record, String kind) {
-    final raw = '${record.id}-$kind'.hashCode;
-    return raw.abs() % 2147483647;
-  }
-
-  tz.TZDateTime _nextValidSchedule(DateTime dateTime) {
-    final scheduled = tz.TZDateTime.from(dateTime, tz.local);
-    final now = tz.TZDateTime.now(tz.local);
-
-    if (scheduled.isAfter(now)) {
-      return scheduled;
-    }
-
-    return now.add(const Duration(seconds: 8));
-  }
-
-  Future<void> _scheduleFinancialNotifications() async {
-    if (!_notificationsReady || _allRecords.isEmpty) return;
-
-    try {
-      for (final record in _allRecords) {
-        await _cancelFinancialNotificationsForRecord(record);
-
-        if (!_shouldNotifyRecord(record)) continue;
-
-        final dueDate = _getDueDate(record);
-        final now = DateTime.now();
-        final todayOnly = DateTime(now.year, now.month, now.day);
-        final dueOnly = DateTime(dueDate.year, dueDate.month, dueDate.day);
-
-        final typeLabel = record.typeLabel;
-        final value = _formatMoney(record.value);
-        final formattedDueDate = DateFormat('dd/MM/yyyy').format(dueDate);
-
-        final beforeDue = DateTime(
-          dueDate.year,
-          dueDate.month,
-          dueDate.day,
-          9,
-          0,
-        ).subtract(const Duration(days: 2));
-
-        final dueDay = DateTime(dueDate.year, dueDate.month, dueDate.day, 9, 0);
-
-        final overdueDay = DateTime(
-          dueDate.year,
-          dueDate.month,
-          dueDate.day,
-          9,
-          0,
-        ).add(const Duration(days: 1));
-
-        if (todayOnly.isBefore(dueOnly.subtract(const Duration(days: 1))) ||
-            todayOnly.isAtSameMomentAs(
-              dueOnly.subtract(const Duration(days: 2)),
-            )) {
-          await _localNotifications.zonedSchedule(
-            _notificationIdFor(record, 'before'),
-            'Pagamento próximo do vencimento',
-            '$typeLabel de $value vence em $formattedDueDate.',
-            _nextValidSchedule(beforeDue),
-            _financialNotificationDetails(isOverdue: false),
-            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-            uiLocalNotificationDateInterpretation:
-                UILocalNotificationDateInterpretation.absoluteTime,
-            payload: record.id,
-          );
-        }
-
-        if (todayOnly.isBefore(dueOnly) ||
-            todayOnly.isAtSameMomentAs(dueOnly)) {
-          await _localNotifications.zonedSchedule(
-            _notificationIdFor(record, 'due'),
-            'Pagamento vence hoje',
-            '$typeLabel de $value vence hoje. Anexe o comprovante após pagar.',
-            _nextValidSchedule(dueDay),
-            _financialNotificationDetails(isOverdue: false),
-            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-            uiLocalNotificationDateInterpretation:
-                UILocalNotificationDateInterpretation.absoluteTime,
-            payload: record.id,
-          );
-        }
-
-        if (todayOnly.isAfter(dueOnly) ||
-            todayOnly.isAtSameMomentAs(dueOnly.add(const Duration(days: 1)))) {
-          await _localNotifications.zonedSchedule(
-            _notificationIdFor(record, 'overdue'),
-            'Pagamento em atraso',
-            '$typeLabel de $value venceu em $formattedDueDate.',
-            _nextValidSchedule(overdueDay),
-            _financialNotificationDetails(isOverdue: true),
-            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-            uiLocalNotificationDateInterpretation:
-                UILocalNotificationDateInterpretation.absoluteTime,
-            matchDateTimeComponents: DateTimeComponents.time,
-            payload: record.id,
-          );
-        }
-      }
-    } catch (e) {
-      debugPrint('Erro ao agendar notificações financeiras: $e');
-    }
-  }
-
-  Future<void> _cancelFinancialNotificationsForRecord(
-    FinancialRecord record,
-  ) async {
-    await _localNotifications.cancel(_notificationIdFor(record, 'before'));
-    await _localNotifications.cancel(_notificationIdFor(record, 'due'));
-    await _localNotifications.cancel(_notificationIdFor(record, 'overdue'));
   }
 
   Future<void> _notifyAdminsAboutReceipt({
@@ -728,8 +533,7 @@ class _AthleteFinancialPageState extends State<AthleteFinancialPage> {
             color: _branding.surfaceColor.withOpacity(0.88),
             borderRadius: BorderRadius.circular(radius),
             border: Border.all(
-              color: borderColor ??
-                  _branding.primaryColor.withOpacity(0.18),
+              color: borderColor ?? _branding.primaryColor.withOpacity(0.18),
               width: 1.1,
             ),
             boxShadow: [
@@ -1451,9 +1255,7 @@ class _AthleteFinancialPageState extends State<AthleteFinancialPage> {
                     end: Alignment.bottomRight,
                   )
                 : null,
-            color: selected
-                ? null
-                : _branding.surfaceColor.withOpacity(0.82),
+            color: selected ? null : _branding.surfaceColor.withOpacity(0.82),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: selected

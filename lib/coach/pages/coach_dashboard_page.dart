@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../pages/admin_competitions_page.dart';
 import '../../pages/chat_rooms_page.dart';
 import '../../services/chat_service.dart';
+import '../../services/auth_service.dart';
 import '../../services/permission_service.dart';
 import '../../services/technical_staff_service.dart';
 import '../../theme/olympus_theme.dart';
@@ -35,8 +36,10 @@ class _CoachDashboardPageState extends State<CoachDashboardPage>
   final supabase = Supabase.instance.client;
   final PermissionService _permissionService = PermissionService();
   final ChatService _chatService = ChatService();
+  final AuthService _authService = AuthService();
 
   bool _isLoading = true;
+  bool _profileLoadFailed = false;
   bool _isBackgroundReady = false;
   bool _refreshingDashboard = false;
   bool _loadingSecondaryDashboardData = false;
@@ -179,7 +182,8 @@ class _CoachDashboardPageState extends State<CoachDashboardPage>
       try {
         await _loadCoachProfile().timeout(const Duration(seconds: 8));
       } catch (e) {
-        debugPrint('Perfil do técnico carregado parcialmente: $e');
+        debugPrint('Erro ao carregar perfil do técnico: $e');
+        if (mounted) setState(() => _profileLoadFailed = true);
       }
 
       if (mounted) {
@@ -238,7 +242,7 @@ class _CoachDashboardPageState extends State<CoachDashboardPage>
   }
 
   Future<void> _redirectToLogin() async {
-    await supabase.auth.signOut();
+    await _authService.signOut();
     if (mounted) {
       Navigator.pushNamedAndRemoveUntil(
         context,
@@ -264,6 +268,7 @@ class _CoachDashboardPageState extends State<CoachDashboardPage>
           _coachAvatarUrl = '';
           _coachRoleLabel = 'Técnico';
           _coachTeamGender = 'all';
+          _profileLoadFailed = true;
         });
       }
       return;
@@ -275,6 +280,11 @@ class _CoachDashboardPageState extends State<CoachDashboardPage>
           .select('full_name, avatar_url, user_type, coach_team_gender')
           .eq('id', user.id)
           .maybeSingle();
+
+      if (profile == null) {
+        if (mounted) setState(() => _profileLoadFailed = true);
+        return;
+      }
 
       final metadataName = user.userMetadata?['full_name']?.toString().trim();
       final fullName = (profile?['full_name'] ?? metadataName ?? 'Técnico')
@@ -294,9 +304,11 @@ class _CoachDashboardPageState extends State<CoachDashboardPage>
             ? _profileRoleLabel(userType)
             : _technicalRoleLabel;
         _coachTeamGender = coachTeamGender;
+        _profileLoadFailed = false;
       });
     } catch (e) {
       debugPrint('Erro ao carregar perfil do técnico: $e');
+      if (mounted) setState(() => _profileLoadFailed = true);
     }
   }
 
@@ -402,7 +414,10 @@ class _CoachDashboardPageState extends State<CoachDashboardPage>
             ),
         supabase
             .from('training_evaluations')
-            .select('id, event_id, athlete_id, tipo, created_at'),
+            .select('id, event_id, athlete_id, tipo, slot, created_at')
+            .eq('coach_id', user.id)
+            .eq('tipo', 'mensal_completa')
+            .eq('slot', 'resumo_mensal'),
         supabase
             .from('match_scouts')
             .select('id, event_id, athlete_id, updated_at, created_at'),
@@ -544,7 +559,9 @@ class _CoachDashboardPageState extends State<CoachDashboardPage>
         }
 
         final tipo = (row['tipo'] ?? '').toString().toLowerCase().trim();
-        if (tipo != 'completa') continue;
+        if (tipo != 'mensal_completa' || row['slot'] != 'resumo_mensal') {
+          continue;
+        }
 
         final athleteId = (row['athlete_id'] ?? '').toString();
         if (athleteId.isNotEmpty && activeAthleteIds.contains(athleteId)) {
@@ -3342,6 +3359,27 @@ class _CoachDashboardPageState extends State<CoachDashboardPage>
             ),
             if (_isLoading)
               _buildDashboardLoadingState()
+            else if (_profileLoadFailed)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'Não foi possível carregar sua área agora.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.white, fontSize: 18),
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: _refreshDashboard,
+                        child: const Text('Tentar novamente'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
             else
               SafeArea(
                 top: false,

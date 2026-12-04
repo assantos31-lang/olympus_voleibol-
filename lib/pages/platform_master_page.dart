@@ -18,6 +18,7 @@ class _PlatformMasterPageState extends State<PlatformMasterPage> {
   final _searchController = TextEditingController();
   List<Map<String, dynamic>> _organizations = const [];
   bool _loading = true;
+  bool _showArchived = false;
   String? _error;
 
   @override
@@ -60,9 +61,11 @@ class _PlatformMasterPageState extends State<PlatformMasterPage> {
 
   List<Map<String, dynamic>> get _filteredOrganizations {
     final query = _searchController.text.trim().toLowerCase();
-    if (query.isEmpty) return _organizations;
     return _organizations.where((item) {
-      return '${item['name']} ${item['slug']}'.toLowerCase().contains(query);
+      final archived = item['status'] == 'archived';
+      if (archived != _showArchived) return false;
+      return query.isEmpty ||
+          '${item['name']} ${item['slug']}'.toLowerCase().contains(query);
     }).toList();
   }
 
@@ -115,9 +118,7 @@ class _PlatformMasterPageState extends State<PlatformMasterPage> {
     if (!mounted) return;
     await Navigator.push<bool>(
       context,
-      MaterialPageRoute(
-        builder: (_) => const PlatformLoginBrandingPage(),
-      ),
+      MaterialPageRoute(builder: (_) => const PlatformLoginBrandingPage()),
     );
   }
 
@@ -138,8 +139,11 @@ class _PlatformMasterPageState extends State<PlatformMasterPage> {
   @override
   Widget build(BuildContext context) {
     final branding = OlympusBrandingController.instance.branding;
-    final active =
-        _organizations.where((item) => item['is_active'] != false).length;
+    final active = _organizations
+        .where(
+          (item) => item['status'] != 'archived' && item['is_active'] != false,
+        )
+        .length;
     final trial = _organizations.where((item) {
       final subscription = Map<String, dynamic>.from(
         item['subscription'] as Map? ?? const {},
@@ -180,7 +184,9 @@ class _PlatformMasterPageState extends State<PlatformMasterPage> {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 104),
             children: [
               _MasterHeader(
-                clubs: _organizations.length,
+                clubs: _organizations
+                    .where((item) => item['status'] != 'archived')
+                    .length,
                 active: active,
                 trial: trial,
               ),
@@ -212,6 +218,15 @@ class _PlatformMasterPageState extends State<PlatformMasterPage> {
                 ),
               ),
               const SizedBox(height: 14),
+              SwitchListTile.adaptive(
+                title: const Text('Clubes arquivados'),
+                subtitle: const Text(
+                  'Veja, restaure ou exclua definitivamente.',
+                ),
+                value: _showArchived,
+                onChanged: (value) => setState(() => _showArchived = value),
+              ),
+              const SizedBox(height: 8),
               if (_loading && _organizations.isEmpty)
                 const Padding(
                   padding: EdgeInsets.only(top: 64),
@@ -276,9 +291,9 @@ class _MasterHeader extends StatelessWidget {
             Text(
               'Central de clubes',
               style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    color: colors.onPrimary,
-                    fontWeight: FontWeight.w800,
-                  ),
+                color: colors.onPrimary,
+                fontWeight: FontWeight.w800,
+              ),
             ),
             const SizedBox(height: 4),
             Text(
@@ -312,19 +327,18 @@ class _Metric extends StatelessWidget {
   final String label;
   @override
   Widget build(BuildContext context) => Column(
-        children: [
-          Text(
-            value,
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w900,
-              fontSize: 22,
-            ),
-          ),
-          Text(label,
-              style: TextStyle(color: Colors.white.withValues(alpha: .76))),
-        ],
-      );
+    children: [
+      Text(
+        value,
+        style: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w900,
+          fontSize: 22,
+        ),
+      ),
+      Text(label, style: TextStyle(color: Colors.white.withValues(alpha: .76))),
+    ],
+  );
 }
 
 class _OrganizationCard extends StatelessWidget {
@@ -350,7 +364,8 @@ class _OrganizationCard extends StatelessWidget {
     );
     final userCount = (metrics['user_count'] as num?)?.toInt() ?? 0;
     final pendingInvitation = invitation['status'] == 'pending';
-    final active = organization['is_active'] != false &&
+    final active =
+        organization['is_active'] != false &&
         organization['status'] == 'active';
     return Card(
       child: InkWell(
@@ -429,17 +444,16 @@ class _Pill extends StatelessWidget {
   final Color color;
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: .12),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-              color: color, fontWeight: FontWeight.w700, fontSize: 11),
-        ),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .12),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 11),
+    ),
+  );
 }
 
 class _StatusCard extends StatelessWidget {
@@ -455,24 +469,24 @@ class _StatusCard extends StatelessWidget {
   final Widget? action;
   @override
   Widget build(BuildContext context) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            children: [
-              Icon(icon, size: 42),
-              const SizedBox(height: 10),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 6),
-              Text(message, textAlign: TextAlign.center),
-              if (action != null) ...[const SizedBox(height: 8), action!],
-            ],
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        children: [
+          Icon(icon, size: 42),
+          const SizedBox(height: 10),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontWeight: FontWeight.w800),
           ),
-        ),
-      );
+          const SizedBox(height: 6),
+          Text(message, textAlign: TextAlign.center),
+          if (action != null) ...[const SizedBox(height: 8), action!],
+        ],
+      ),
+    ),
+  );
 }
 
 class _CreateOrganizationDialog extends StatefulWidget {
@@ -543,7 +557,8 @@ class _CreateOrganizationDialogState extends State<_CreateOrganizationDialog> {
 
   String _slugFromName(String value) {
     const accents = 'aaaaaeeeeiiiiooooouuuuc';
-    const originals = '\u00E1\u00E0\u00E3\u00E2\u00E4\u00E9\u00E8\u00EA\u00EB'
+    const originals =
+        '\u00E1\u00E0\u00E3\u00E2\u00E4\u00E9\u00E8\u00EA\u00EB'
         '\u00ED\u00EC\u00EE\u00EF\u00F3\u00F2\u00F5\u00F4\u00F6'
         '\u00FA\u00F9\u00FB\u00FC\u00E7';
     var normalized = value.toLowerCase();
@@ -597,16 +612,15 @@ class _CreateOrganizationDialogState extends State<_CreateOrganizationDialog> {
     } catch (error) {
       if (mounted) {
         final rawMessage = error.toString();
-        final messageMatch = RegExp(r'message:\s*([^,}]+)')
-            .firstMatch(rawMessage)
-            ?.group(1)
-            ?.trim();
+        final messageMatch = RegExp(
+          r'message:\s*([^,}]+)',
+        ).firstMatch(rawMessage)?.group(1)?.trim();
         setState(() {
           _saveError = messageMatch?.isNotEmpty == true
               ? messageMatch
               : rawMessage
-                  .replaceFirst('Exception: ', '')
-                  .replaceFirst('Bad state: ', '');
+                    .replaceFirst('Exception: ', '')
+                    .replaceFirst('Bad state: ', '');
         });
       }
     } finally {
@@ -616,299 +630,291 @@ class _CreateOrganizationDialogState extends State<_CreateOrganizationDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.add_business_rounded),
-            SizedBox(width: 10),
-            Expanded(child: Text('Cadastrar novo clube')),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: SizedBox(
-            width: 680,
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const _DialogSectionTitle(
-                    icon: Icons.shield_rounded,
-                    title: 'Clube e primeiro administrador',
-                    subtitle:
-                        'O e-mail informado recebera o perfil de Admin ao criar a conta.',
-                  ),
-                  TextFormField(
-                    controller: _name,
-                    decoration:
-                        const InputDecoration(labelText: 'Nome do clube'),
-                    textCapitalization: TextCapitalization.words,
-                    onChanged: (value) {
-                      if (!_slugEdited) _slug.text = _slugFromName(value);
-                    },
-                    validator: (v) => v == null || v.trim().length < 3
-                        ? 'Informe o nome do clube.'
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _slug,
-                    decoration: const InputDecoration(
-                      labelText: 'Identificador',
-                      hintText: 'ex.: clube-exemplo',
-                    ),
-                    onChanged: (_) => _slugEdited = true,
-                    validator: (v) => RegExp(r'^[a-z0-9][a-z0-9-]{2,}$')
-                            .hasMatch(v?.trim() ?? '')
-                        ? null
-                        : 'Use letras minusculas, numeros e hifens.',
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _adminEmail,
-                    keyboardType: TextInputType.emailAddress,
-                    autofillHints: const [AutofillHints.email],
-                    decoration: const InputDecoration(
-                      labelText: 'E-mail do primeiro administrador',
-                      prefixIcon: Icon(Icons.alternate_email_rounded),
-                      helperText:
-                          'Use um e-mail que ainda nao possui conta no app.',
-                    ),
-                    validator: (value) => RegExp(
+    title: const Row(
+      children: [
+        Icon(Icons.add_business_rounded),
+        SizedBox(width: 10),
+        Expanded(child: Text('Cadastrar novo clube')),
+      ],
+    ),
+    content: SingleChildScrollView(
+      child: SizedBox(
+        width: 680,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const _DialogSectionTitle(
+                icon: Icons.shield_rounded,
+                title: 'Clube e primeiro administrador',
+                subtitle:
+                    'O e-mail informado recebera o perfil de Admin ao criar a conta.',
+              ),
+              TextFormField(
+                controller: _name,
+                decoration: const InputDecoration(labelText: 'Nome do clube'),
+                textCapitalization: TextCapitalization.words,
+                onChanged: (value) {
+                  if (!_slugEdited) _slug.text = _slugFromName(value);
+                },
+                validator: (v) => v == null || v.trim().length < 3
+                    ? 'Informe o nome do clube.'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _slug,
+                decoration: const InputDecoration(
+                  labelText: 'Identificador',
+                  hintText: 'ex.: clube-exemplo',
+                ),
+                onChanged: (_) => _slugEdited = true,
+                validator: (v) =>
+                    RegExp(r'^[a-z0-9][a-z0-9-]{2,}$').hasMatch(v?.trim() ?? '')
+                    ? null
+                    : 'Use letras minusculas, numeros e hifens.',
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _adminEmail,
+                keyboardType: TextInputType.emailAddress,
+                autofillHints: const [AutofillHints.email],
+                decoration: const InputDecoration(
+                  labelText: 'E-mail do primeiro administrador',
+                  prefixIcon: Icon(Icons.alternate_email_rounded),
+                  helperText:
+                      'Use um e-mail que ainda nao possui conta no app.',
+                ),
+                validator: (value) =>
+                    RegExp(
                       r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
                     ).hasMatch(value?.trim() ?? '')
-                        ? null
-                        : 'Informe um e-mail valido.',
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _adminPassword,
-                    obscureText: !_showAdminPassword,
-                    enableSuggestions: false,
-                    autocorrect: false,
-                    autofillHints: const [AutofillHints.newPassword],
-                    decoration: InputDecoration(
-                      labelText: 'Senha temporaria do administrador',
-                      prefixIcon: const Icon(Icons.password_rounded),
-                      helperText:
-                          'A conta sera criada pronta para entrar no app.',
-                      suffixIcon: IconButton(
-                        tooltip: _showAdminPassword
-                            ? 'Ocultar senha'
-                            : 'Mostrar senha',
-                        onPressed: () => setState(
-                          () => _showAdminPassword = !_showAdminPassword,
-                        ),
-                        icon: Icon(
-                          _showAdminPassword
-                              ? Icons.visibility_off_rounded
-                              : Icons.visibility_rounded,
-                        ),
-                      ),
-                    ),
-                    validator: (value) {
-                      final password = value ?? '';
-                      if (password.length < 8) {
-                        return 'Use pelo menos 8 caracteres.';
-                      }
-                      if (!RegExp(r'[A-Za-z]').hasMatch(password) ||
-                          !RegExp(r'[0-9]').hasMatch(password)) {
-                        return 'Inclua pelo menos uma letra e um numero.';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 22),
-                  const _DialogSectionTitle(
-                    icon: Icons.workspace_premium_rounded,
-                    title: 'Plano e capacidade',
-                    subtitle: 'Defina o pacote inicial e o limite de usuarios.',
-                  ),
-                  DropdownButtonFormField<String>(
-                    initialValue: _plan,
-                    decoration: const InputDecoration(labelText: 'Plano'),
-                    items: const [
-                      DropdownMenuItem(
-                          value: 'starter', child: Text('Starter')),
-                      DropdownMenuItem(
-                        value: 'professional',
-                        child: Text('Professional'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'enterprise',
-                        child: Text('Enterprise'),
-                      ),
-                    ],
-                    onChanged: (value) => setState(() {
-                      _plan = value ?? _plan;
-                      _applyPlanDefaults();
-                    }),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _maxUsers,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Limite de usuarios',
-                    ),
-                    validator: (v) {
-                      final n = int.tryParse(v ?? '');
-                      return n == null || n < 1
-                          ? 'Informe um limite valido.'
-                          : null;
-                    },
-                  ),
-                  const SizedBox(height: 22),
-                  const _DialogSectionTitle(
-                    icon: Icons.widgets_rounded,
-                    title: 'Funcionalidades liberadas',
-                    subtitle: 'Voce podera alterar estas permissoes depois.',
-                  ),
-                  if (_loadingFeatures)
-                    const Center(child: CircularProgressIndicator())
-                  else if (_catalog.isEmpty)
-                    const Text('Catalogo de funcionalidades indisponivel.')
-                  else
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: _catalog.map((feature) {
-                        final key = '${feature['key']}';
-                        final selected = _enabledFeatures.contains(key);
-                        final colors = Theme.of(context).colorScheme;
-                        final selectedForeground =
-                            ThemeData.estimateBrightnessForColor(
-                                        colors.primary) ==
-                                    Brightness.dark
-                                ? Colors.white
-                                : Colors.black;
-                        return FilterChip(
-                          label: Text('${feature['name']}'),
-                          selected: selected,
-                          selectedColor: colors.primary,
-                          checkmarkColor: selectedForeground,
-                          labelStyle: TextStyle(
-                            color: selected
-                                ? selectedForeground
-                                : colors.onSurface,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          onSelected: (selected) => setState(() {
-                            if (selected) {
-                              _enabledFeatures.add(key);
-                            } else {
-                              _enabledFeatures.remove(key);
-                            }
-                          }),
-                        );
-                      }).toList(),
-                    ),
-                  const SizedBox(height: 22),
-                  const _DialogSectionTitle(
-                    icon: Icons.palette_rounded,
-                    title: 'Identidade visual inicial',
-                    subtitle:
-                        'Cores em hexadecimal. Podem ser refinadas depois.',
-                  ),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final compact = constraints.maxWidth < 520;
-                      final fields = <Widget>[
-                        _ColorCodeField(
-                          label: 'Principal',
-                          controller: _primaryColor,
-                        ),
-                        _ColorCodeField(
-                          label: 'Destaque',
-                          controller: _secondaryColor,
-                        ),
-                        _ColorCodeField(
-                          label: 'Fundo',
-                          controller: _backgroundColor,
-                        ),
-                        _ColorCodeField(
-                          label: 'Cartoes',
-                          controller: _surfaceColor,
-                        ),
-                        _ColorCodeField(label: 'Texto', controller: _textColor),
-                      ];
-                      if (compact) {
-                        return Column(
-                          children: fields
-                              .expand(
-                                (field) => [field, const SizedBox(height: 10)],
-                              )
-                              .toList(),
-                        );
-                      }
-                      return Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        children: fields
-                            .map((field) => SizedBox(width: 205, child: field))
-                            .toList(),
-                      );
-                    },
-                  ),
-                  if (_saveError != null) ...[
-                    const SizedBox(height: 18),
-                    Semantics(
-                      liveRegion: true,
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.errorContainer,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              Icons.error_outline_rounded,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onErrorContainer,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                'Nao foi possivel criar o clube.\n$_saveError',
-                                style: TextStyle(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onErrorContainer,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
+                    ? null
+                    : 'Informe um e-mail valido.',
               ),
-            ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _adminPassword,
+                obscureText: !_showAdminPassword,
+                enableSuggestions: false,
+                autocorrect: false,
+                autofillHints: const [AutofillHints.newPassword],
+                decoration: InputDecoration(
+                  labelText: 'Senha temporaria do administrador',
+                  prefixIcon: const Icon(Icons.password_rounded),
+                  helperText: 'A conta sera criada pronta para entrar no app.',
+                  suffixIcon: IconButton(
+                    tooltip: _showAdminPassword
+                        ? 'Ocultar senha'
+                        : 'Mostrar senha',
+                    onPressed: () => setState(
+                      () => _showAdminPassword = !_showAdminPassword,
+                    ),
+                    icon: Icon(
+                      _showAdminPassword
+                          ? Icons.visibility_off_rounded
+                          : Icons.visibility_rounded,
+                    ),
+                  ),
+                ),
+                validator: (value) {
+                  final password = value ?? '';
+                  if (password.length < 8) {
+                    return 'Use pelo menos 8 caracteres.';
+                  }
+                  if (!RegExp(r'[A-Za-z]').hasMatch(password) ||
+                      !RegExp(r'[0-9]').hasMatch(password)) {
+                    return 'Inclua pelo menos uma letra e um numero.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 22),
+              const _DialogSectionTitle(
+                icon: Icons.workspace_premium_rounded,
+                title: 'Plano e capacidade',
+                subtitle: 'Defina o pacote inicial e o limite de usuarios.',
+              ),
+              DropdownButtonFormField<String>(
+                initialValue: _plan,
+                decoration: const InputDecoration(labelText: 'Plano'),
+                items: const [
+                  DropdownMenuItem(value: 'starter', child: Text('Starter')),
+                  DropdownMenuItem(
+                    value: 'professional',
+                    child: Text('Professional'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'enterprise',
+                    child: Text('Enterprise'),
+                  ),
+                ],
+                onChanged: (value) => setState(() {
+                  _plan = value ?? _plan;
+                  _applyPlanDefaults();
+                }),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _maxUsers,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Limite de usuarios',
+                ),
+                validator: (v) {
+                  final n = int.tryParse(v ?? '');
+                  return n == null || n < 1
+                      ? 'Informe um limite valido.'
+                      : null;
+                },
+              ),
+              const SizedBox(height: 22),
+              const _DialogSectionTitle(
+                icon: Icons.widgets_rounded,
+                title: 'Funcionalidades liberadas',
+                subtitle: 'Voce podera alterar estas permissoes depois.',
+              ),
+              if (_loadingFeatures)
+                const Center(child: CircularProgressIndicator())
+              else if (_catalog.isEmpty)
+                const Text('Catalogo de funcionalidades indisponivel.')
+              else
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: _catalog.map((feature) {
+                    final key = '${feature['key']}';
+                    final selected = _enabledFeatures.contains(key);
+                    final colors = Theme.of(context).colorScheme;
+                    final selectedForeground =
+                        ThemeData.estimateBrightnessForColor(colors.primary) ==
+                            Brightness.dark
+                        ? Colors.white
+                        : Colors.black;
+                    return FilterChip(
+                      label: Text('${feature['name']}'),
+                      selected: selected,
+                      selectedColor: colors.primary,
+                      checkmarkColor: selectedForeground,
+                      labelStyle: TextStyle(
+                        color: selected ? selectedForeground : colors.onSurface,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      onSelected: (selected) => setState(() {
+                        if (selected) {
+                          _enabledFeatures.add(key);
+                        } else {
+                          _enabledFeatures.remove(key);
+                        }
+                      }),
+                    );
+                  }).toList(),
+                ),
+              const SizedBox(height: 22),
+              const _DialogSectionTitle(
+                icon: Icons.palette_rounded,
+                title: 'Identidade visual inicial',
+                subtitle: 'Cores em hexadecimal. Podem ser refinadas depois.',
+              ),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final compact = constraints.maxWidth < 520;
+                  final fields = <Widget>[
+                    _ColorCodeField(
+                      label: 'Principal',
+                      controller: _primaryColor,
+                    ),
+                    _ColorCodeField(
+                      label: 'Destaque',
+                      controller: _secondaryColor,
+                    ),
+                    _ColorCodeField(
+                      label: 'Fundo',
+                      controller: _backgroundColor,
+                    ),
+                    _ColorCodeField(
+                      label: 'Cartoes',
+                      controller: _surfaceColor,
+                    ),
+                    _ColorCodeField(label: 'Texto', controller: _textColor),
+                  ];
+                  if (compact) {
+                    return Column(
+                      children: fields
+                          .expand(
+                            (field) => [field, const SizedBox(height: 10)],
+                          )
+                          .toList(),
+                    );
+                  }
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: fields
+                        .map((field) => SizedBox(width: 205, child: field))
+                        .toList(),
+                  );
+                },
+              ),
+              if (_saveError != null) ...[
+                const SizedBox(height: 18),
+                Semantics(
+                  liveRegion: true,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.errorContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.error_outline_rounded,
+                          color: Theme.of(context).colorScheme.onErrorContainer,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Nao foi possivel criar o clube.\n$_saveError',
+                            style: TextStyle(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onErrorContainer,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: _saving ? null : () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton.icon(
-            onPressed: _saving ? null : _save,
-            icon: _saving
-                ? const SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.check_rounded),
-            label: const Text('Criar clube'),
-          ),
-        ],
-      );
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: _saving ? null : () => Navigator.pop(context),
+        child: const Text('Cancelar'),
+      ),
+      FilledButton.icon(
+        onPressed: _saving ? null : _save,
+        icon: _saving
+            ? const SizedBox.square(
+                dimension: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.check_rounded),
+        label: const Text('Criar clube'),
+      ),
+    ],
+  );
 }
 
 class _DialogSectionTitle extends StatelessWidget {
@@ -923,25 +929,25 @@ class _DialogSectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            CircleAvatar(radius: 20, child: Icon(icon, size: 20)),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 2),
-                  Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
-                ],
-              ),
-            ),
-          ],
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        CircleAvatar(radius: 20, child: Icon(icon, size: 20)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 2),
+              Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
         ),
-      );
+      ],
+    ),
+  );
 }
 
 class _ColorCodeField extends StatelessWidget {
@@ -951,14 +957,14 @@ class _ColorCodeField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TextFormField(
-        controller: controller,
-        textCapitalization: TextCapitalization.characters,
-        decoration: InputDecoration(labelText: label, prefixText: ''),
-        validator: (value) =>
-            RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(value?.trim() ?? '')
-                ? null
-                : 'Use o formato #RRGGBB.',
-      );
+    controller: controller,
+    textCapitalization: TextCapitalization.characters,
+    decoration: InputDecoration(labelText: label, prefixText: ''),
+    validator: (value) =>
+        RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(value?.trim() ?? '')
+        ? null
+        : 'Use o formato #RRGGBB.',
+  );
 }
 
 class _OrganizationSettingsSheet extends StatefulWidget {
@@ -1083,7 +1089,7 @@ class _OrganizationSettingsSheetState
   }
 
   Future<void> _savePlan() async {
-    if (_saving) return;
+    if (_saving || _organizationStatus == 'archived') return;
     final maxUsers = int.tryParse(_maxUsers.text);
     if (maxUsers == null || maxUsers < 1) return;
     setState(() => _saving = true);
@@ -1106,6 +1112,102 @@ class _OrganizationSettingsSheetState
     }
   }
 
+  Future<void> _changeLifecycle({required bool delete}) async {
+    if (_saving || widget.isOlympus) return;
+    final name = '${widget.organization['name'] ?? ''}';
+    final controller = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: Text(
+            delete ? 'Excluir clube definitivamente?' : 'Arquivar clube?',
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                delete
+                    ? 'Todos os registros deste clube no banco serão removidos. '
+                          'Esta ação não pode ser desfeita. Contas de login e arquivos '
+                          'do Storage exigem limpeza separada.'
+                    : 'O clube sairá da lista principal e perderá o acesso. '
+                          'Os registros serão preservados para restauração.',
+              ),
+              const SizedBox(height: 16),
+              Text('Digite exatamente: $name'),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                onChanged: (_) => refresh(() {}),
+                decoration: const InputDecoration(labelText: 'Nome do clube'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: controller.text == name
+                  ? () => Navigator.pop(dialogContext, true)
+                  : null,
+              child: Text(delete ? 'Excluir definitivamente' : 'Arquivar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+    if (confirmed != true || !mounted) return;
+    setState(() => _saving = true);
+    try {
+      if (delete) {
+        await _service.deleteOrganization(
+          organizationId: '${widget.organization['id']}',
+          name: name,
+        );
+      } else {
+        await _service.archiveOrganization(
+          organizationId: '${widget.organization['id']}',
+          name: name,
+        );
+      }
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Não foi possível ${delete ? 'excluir' : 'arquivar'}: $error',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _restoreOrganization() async {
+    if (_saving || widget.isOlympus) return;
+    setState(() => _saving = true);
+    try {
+      await _service.restoreOrganization('${widget.organization['id']}');
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível restaurar: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   String _dateLabel(Object? value) {
     final parsed = DateTime.tryParse('${value ?? ''}')?.toLocal();
     if (parsed == null) return 'sem data';
@@ -1119,8 +1221,9 @@ class _OrganizationSettingsSheetState
     if (userId.isEmpty || _resettingPasswords.contains(userId)) return;
     final name = '${admin['full_name'] ?? ''}'.trim();
     final email = '${admin['email'] ?? ''}'.trim();
-    final label =
-        name.isNotEmpty ? name : (email.isNotEmpty ? email : 'administrador');
+    final label = name.isNotEmpty
+        ? name
+        : (email.isNotEmpty ? email : 'administrador');
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -1235,7 +1338,8 @@ class _OrganizationSettingsSheetState
               onPressed: () async {
                 await Clipboard.setData(
                   ClipboardData(
-                      text: 'E-mail: $email\nSenha temporaria: $password'),
+                    text: 'E-mail: $email\nSenha temporaria: $password',
+                  ),
                 );
                 if (dialogContext.mounted) {
                   ScaffoldMessenger.of(dialogContext).showSnackBar(
@@ -1446,8 +1550,8 @@ class _OrganizationSettingsSheetState
                       Text(
                         '${widget.organization['name']}',
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w900,
-                            ),
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
                       Text(
                         widget.isOlympus
@@ -1478,9 +1582,7 @@ class _OrganizationSettingsSheetState
                         Expanded(
                           child: Text(
                             'Usuarios e administrador',
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
+                            style: Theme.of(context).textTheme.titleMedium
                                 ?.copyWith(fontWeight: FontWeight.w800),
                           ),
                         ),
@@ -1488,8 +1590,8 @@ class _OrganizationSettingsSheetState
                           label: '$userCount / ${_maxUsers.text}',
                           color:
                               userCount >= (int.tryParse(_maxUsers.text) ?? 100)
-                                  ? Colors.red
-                                  : Colors.green,
+                              ? Colors.red
+                              : Colors.green,
                         ),
                       ],
                     ),
@@ -1523,7 +1625,8 @@ class _OrganizationSettingsSheetState
                                 ? const SizedBox.square(
                                     dimension: 16,
                                     child: CircularProgressIndicator(
-                                        strokeWidth: 2),
+                                      strokeWidth: 2,
+                                    ),
                                   )
                                 : const Icon(Icons.lock_reset_rounded),
                             label: const Text('Resetar senha'),
@@ -1545,8 +1648,8 @@ class _OrganizationSettingsSheetState
                             invitationAccepted
                                 ? Icons.verified_user_rounded
                                 : invitationPending
-                                    ? Icons.mark_email_unread_rounded
-                                    : Icons.person_add_alt_1_rounded,
+                                ? Icons.mark_email_unread_rounded
+                                : Icons.person_add_alt_1_rounded,
                           ),
                           const SizedBox(width: 10),
                           Expanded(
@@ -1557,8 +1660,8 @@ class _OrganizationSettingsSheetState
                                   invitationAccepted
                                       ? 'Administrador vinculado'
                                       : invitationPending
-                                          ? 'Convite aguardando cadastro'
-                                          : 'Sem convite ativo',
+                                      ? 'Convite aguardando cadastro'
+                                      : 'Sem convite ativo',
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w800,
                                   ),
@@ -1594,8 +1697,9 @@ class _OrganizationSettingsSheetState
                             if (invitationPending)
                               FilledButton.icon(
                                 onPressed: _createPendingAdminAccess,
-                                icon:
-                                    const Icon(Icons.person_add_alt_1_rounded),
+                                icon: const Icon(
+                                  Icons.person_add_alt_1_rounded,
+                                ),
                                 label: const Text('Criar acesso'),
                               ),
                             if (invitationPending ||
@@ -1702,23 +1806,25 @@ class _OrganizationSettingsSheetState
                   child: DropdownButtonFormField<String>(
                     initialValue: _organizationStatus,
                     decoration: const InputDecoration(labelText: 'Clube'),
-                    items: const [
-                      DropdownMenuItem(value: 'active', child: Text('Ativo')),
-                      DropdownMenuItem(
+                    items: [
+                      const DropdownMenuItem(value: 'active', child: Text('Ativo')),
+                      const DropdownMenuItem(
                         value: 'suspended',
                         child: Text('Suspenso'),
                       ),
-                      DropdownMenuItem(
-                        value: 'archived',
-                        child: Text('Arquivado'),
-                      ),
+                      if (_organizationStatus == 'archived')
+                        DropdownMenuItem(
+                          value: 'archived',
+                          child: Text('Arquivado'),
+                        ),
                     ],
-                    onChanged: widget.isOlympus
+                    onChanged:
+                        widget.isOlympus || _organizationStatus == 'archived'
                         ? null
                         : (v) => setState(
-                              () => _organizationStatus =
-                                  v ?? _organizationStatus,
-                            ),
+                            () =>
+                                _organizationStatus = v ?? _organizationStatus,
+                          ),
                   ),
                 ),
               ],
@@ -1727,12 +1833,47 @@ class _OrganizationSettingsSheetState
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
-                onPressed: _saving ? null : _savePlan,
+                onPressed: _saving || _organizationStatus == 'archived'
+                    ? null
+                    : _savePlan,
                 icon: const Icon(Icons.save_rounded),
                 label: Text(_saving ? 'Salvando...' : 'Salvar plano e acesso'),
               ),
             ),
             const SizedBox(height: 24),
+            if (!widget.isOlympus) ...[
+              const Divider(),
+              const SizedBox(height: 12),
+              Text(
+                'Excluir clube',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 8),
+              if (_organizationStatus == 'archived') ...[
+                OutlinedButton.icon(
+                  onPressed: _saving ? null : _restoreOrganization,
+                  icon: const Icon(Icons.restore_rounded),
+                  label: const Text('Restaurar clube'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _saving
+                      ? null
+                      : () => _changeLifecycle(delete: true),
+                  icon: const Icon(Icons.delete_forever_rounded),
+                  label: const Text('Excluir definitivamente'),
+                ),
+              ] else
+                OutlinedButton.icon(
+                  onPressed: _saving
+                      ? null
+                      : () => _changeLifecycle(delete: false),
+                  icon: const Icon(Icons.archive_outlined),
+                  label: const Text('Arquivar e remover acesso'),
+                ),
+              const SizedBox(height: 20),
+            ],
             Text(
               'Funcionalidades',
               style: Theme.of(
@@ -1847,67 +1988,65 @@ class _CreateAdminAccessDialogState extends State<_CreateAdminAccessDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: const Text('Criar acesso do administrador'),
-        content: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                widget.email,
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _password,
-                obscureText: !_showPassword,
-                enableSuggestions: false,
-                autocorrect: false,
-                decoration: InputDecoration(
-                  labelText: 'Senha temporaria',
-                  helperText: 'Minimo de 8 caracteres, com letra e numero.',
-                  prefixIcon: const Icon(Icons.password_rounded),
-                  suffixIcon: IconButton(
-                    onPressed: () => setState(
-                      () => _showPassword = !_showPassword,
-                    ),
-                    icon: Icon(
-                      _showPassword
-                          ? Icons.visibility_off_rounded
-                          : Icons.visibility_rounded,
-                    ),
-                  ),
+    title: const Text('Criar acesso do administrador'),
+    content: Form(
+      key: _formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            widget.email,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 16),
+          TextFormField(
+            controller: _password,
+            obscureText: !_showPassword,
+            enableSuggestions: false,
+            autocorrect: false,
+            decoration: InputDecoration(
+              labelText: 'Senha temporaria',
+              helperText: 'Minimo de 8 caracteres, com letra e numero.',
+              prefixIcon: const Icon(Icons.password_rounded),
+              suffixIcon: IconButton(
+                onPressed: () => setState(() => _showPassword = !_showPassword),
+                icon: Icon(
+                  _showPassword
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_rounded,
                 ),
-                validator: (value) {
-                  final candidate = value ?? '';
-                  if (candidate.length < 8) {
-                    return 'Use pelo menos 8 caracteres.';
-                  }
-                  if (!RegExp(r'[A-Za-z]').hasMatch(candidate) ||
-                      !RegExp(r'[0-9]').hasMatch(candidate)) {
-                    return 'Inclua pelo menos uma letra e um numero.';
-                  }
-                  return null;
-                },
               ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton.icon(
-            onPressed: () {
-              if (_formKey.currentState!.validate()) {
-                Navigator.pop(context, _password.text);
+            ),
+            validator: (value) {
+              final candidate = value ?? '';
+              if (candidate.length < 8) {
+                return 'Use pelo menos 8 caracteres.';
               }
+              if (!RegExp(r'[A-Za-z]').hasMatch(candidate) ||
+                  !RegExp(r'[0-9]').hasMatch(candidate)) {
+                return 'Inclua pelo menos uma letra e um numero.';
+              }
+              return null;
             },
-            icon: const Icon(Icons.person_add_alt_1_rounded),
-            label: const Text('Criar acesso'),
           ),
         ],
-      );
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancelar'),
+      ),
+      FilledButton.icon(
+        onPressed: () {
+          if (_formKey.currentState!.validate()) {
+            Navigator.pop(context, _password.text);
+          }
+        },
+        icon: const Icon(Icons.person_add_alt_1_rounded),
+        label: const Text('Criar acesso'),
+      ),
+    ],
+  );
 }

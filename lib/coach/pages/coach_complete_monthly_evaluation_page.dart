@@ -162,6 +162,8 @@ class _CoachCompleteMonthlyEvaluationPageState
 
   Future<void> _carregarAvaliacaoExistente(String athleteId) async {
     try {
+      final coachId = _supabase.auth.currentUser?.id;
+      if (coachId == null) return;
       final now = DateTime.now();
       final start = DateTime(now.year, now.month, 1);
       final end = DateTime(now.year, now.month + 1, 1);
@@ -170,10 +172,11 @@ class _CoachCompleteMonthlyEvaluationPageState
           .from('training_evaluations')
           .select('slot, fundamento, motivo, observacao, score, created_at')
           .eq('athlete_id', athleteId)
+          .eq('coach_id', coachId)
           .eq('tipo', 'mensal_completa')
           .or('slot.eq.resumo_mensal,slot.like.completa_%')
-          .gte('created_at', start.toIso8601String())
-          .lt('created_at', end.toIso8601String())
+          .gte('created_at', start.toUtc().toIso8601String())
+          .lt('created_at', end.toUtc().toIso8601String())
           .order('created_at', ascending: false);
 
       _limparFormulario(manterAtleta: true);
@@ -368,36 +371,17 @@ class _CoachCompleteMonthlyEvaluationPageState
     try {
       final athleteId = athlete.athleteId;
       final now = DateTime.now();
-      final start = DateTime(now.year, now.month, 1);
-      final end = DateTime(now.year, now.month + 1, 1);
       final eventoBase = await _buscarEventoBaseParaAvaliacaoMensal(athleteId);
       final eventId = (eventoBase?['id'] ?? '').toString();
+      if (eventId.isEmpty) {
+        throw StateError(
+            'Nenhum evento válido encontrado para a avaliação mensal.');
+      }
       final eventName =
           (eventoBase?['event_name'] ?? 'Avaliação completa mensal').toString();
       final eventDate = (eventoBase?['event_date'] ??
               '${now.year}-${now.month.toString().padLeft(2, '0')}-01')
           .toString();
-
-      final existing = await _supabase
-          .from('training_evaluations')
-          .select('id')
-          .eq('athlete_id', athleteId)
-          .eq('tipo', 'mensal_completa')
-          .or('slot.eq.resumo_mensal,slot.like.completa_%')
-          .gte('created_at', start.toIso8601String())
-          .lt('created_at', end.toIso8601String());
-
-      final existingIds = List<Map<String, dynamic>>.from(existing as List)
-          .map((row) => (row['id'] ?? '').toString())
-          .where((id) => id.isNotEmpty)
-          .toList();
-
-      if (existingIds.isNotEmpty) {
-        await _supabase
-            .from('training_evaluations')
-            .delete()
-            .inFilter('id', existingIds);
-      }
 
       final rows = <Map<String, dynamic>>[];
 
@@ -433,7 +417,10 @@ class _CoachCompleteMonthlyEvaluationPageState
         });
       }
 
-      await _supabase.from('training_evaluations').insert(rows);
+      await _supabase.rpc('replace_coach_monthly_evaluation_v1', params: {
+        'p_athlete_id': athleteId,
+        'p_rows': rows,
+      });
 
       if (_sendToAthlete) {
         final message = _mensagemAtletaController.text.trim().isEmpty

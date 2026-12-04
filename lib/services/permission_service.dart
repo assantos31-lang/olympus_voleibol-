@@ -33,8 +33,12 @@ class PermissionService {
   };
 
   Future<bool> hasAccess(String userId, String pageName) async {
-    final permissions = await getUserPermissions(userId);
-    return permissions[pageName] ?? true;
+    try {
+      final permissions = await getUserPermissions(userId);
+      return permissions[pageName] ?? true;
+    } catch (_) {
+      return false;
+    }
   }
 
   // Mantido como fallback de compatibilidade para diagnostico.
@@ -154,7 +158,7 @@ class PermissionService {
       return permissions;
     } catch (e) {
       print('❌ Erro ao buscar permissões: $e');
-      return {};
+      rethrow;
     }
   }
 

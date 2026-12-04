@@ -50,6 +50,7 @@ class _AthleteDashboardPageState extends State<AthleteDashboardPage>
   final PermissionService _permissionService = PermissionService();
   Map<String, dynamic>? _profile;
   bool _isLoading = true;
+  bool _profileLoadFailed = false;
   bool _isBackgroundReady = false;
   int _pendingCount = 0;
   int _pendingTrainingCount = 0;
@@ -277,6 +278,7 @@ class _AthleteDashboardPageState extends State<AthleteDashboardPage>
       if (mounted) {
         setState(() {
           _profile = null;
+          _profileLoadFailed = false;
           _isLoading = false;
         });
       }
@@ -287,8 +289,10 @@ class _AthleteDashboardPageState extends State<AthleteDashboardPage>
     if (mounted) {
       setState(() {
         _profile = profile;
+        _profileLoadFailed = profile == null;
         _isLoading = false;
       });
+      if (profile == null) return;
       _checkAndShowLevelUp(profile);
       _loadPendingCount();
       _loadOverdueFinancialCount();
@@ -1223,38 +1227,38 @@ event_time
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-              Text(
-                _getRankingScoreSummary(athlete),
-                maxLines: 2,
-                textAlign: TextAlign.right,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.grey[700],
-                  height: 1.2,
-                ),
-              ),
-              if (checkInTime.isNotEmpty) ...[
-                const SizedBox(height: 2),
                 Text(
-                  'Check-in: $checkInTime',
+                  _getRankingScoreSummary(athlete),
+                  maxLines: 2,
+                  textAlign: TextAlign.right,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    color: olympusBlue.withOpacity(0.68),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.grey[700],
+                    height: 1.2,
                   ),
                 ),
-              ],
-              const SizedBox(height: 3),
-              Text(
-                _getRankingMovementLabel(athlete['movement']),
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: _getRankingMovementColor(athlete['movement']),
+                if (checkInTime.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Check-in: $checkInTime',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: olympusBlue.withOpacity(0.68),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 3),
+                Text(
+                  _getRankingMovementLabel(athlete['movement']),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: _getRankingMovementColor(athlete['movement']),
+                  ),
                 ),
-              ),
               ],
             ),
           ),
@@ -2826,7 +2830,7 @@ event_time
   }
 
   Future<void> _redirectToLogin() async {
-    await supabase.auth.signOut();
+    await _authService.signOut();
     if (mounted) {
       Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
     }
@@ -5328,6 +5332,27 @@ event_time
           ),
           if (_isLoading)
             _buildDashboardLoadingState()
+          else if (_profileLoadFailed)
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Não foi possível carregar sua área agora.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white, fontSize: 18),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: _refreshDashboard,
+                      child: const Text('Tentar novamente'),
+                    ),
+                  ],
+                ),
+              ),
+            )
           else
             SafeArea(
               top: false,

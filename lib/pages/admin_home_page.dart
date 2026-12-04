@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/auth_service.dart';
 import '../services/chat_service.dart';
 import '../services/permission_service.dart';
+import '../services/organization_context_service.dart';
 import '../services/platform_admin_service.dart';
 import '../theme/olympus_theme.dart';
 import 'agenda_page.dart';
@@ -37,6 +38,7 @@ class _AdminHomePageState extends State<AdminHomePage>
   final PermissionService _permissionService = PermissionService();
   final ChatService _chatService = ChatService();
   Map<String, bool> _adminPermissions = {};
+  bool _adminPermissionsLoaded = false;
   bool _isPlatformAdmin = false;
 
   List<Map<String, dynamic>> allBirthdays = [];
@@ -141,8 +143,31 @@ class _AdminHomePageState extends State<AdminHomePage>
   Future<void> _loadAdminPermissions() async {
     final userId = supabase.auth.currentUser?.id;
     if (userId == null) return;
-    final permissions = await _permissionService.getUserPermissions(userId);
-    if (mounted) setState(() => _adminPermissions = permissions);
+    try {
+      final permissions = await _permissionService.getUserPermissions(
+        userId,
+        forceRefresh: true,
+      );
+      if (mounted) {
+        setState(() {
+          _adminPermissions = permissions;
+          _adminPermissionsLoaded = true;
+        });
+      }
+    } catch (error) {
+      debugPrint('Erro ao carregar permissões do admin: $error');
+      if (mounted) {
+        setState(() {
+          _adminPermissions = {};
+          _adminPermissionsLoaded = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível carregar as permissões. Tente novamente.'),
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _loadPlatformAdminAccess() async {
@@ -152,7 +177,8 @@ class _AdminHomePageState extends State<AdminHomePage>
     }
   }
 
-  bool _canOpen(String permission) => _adminPermissions[permission] ?? true;
+  bool _canOpen(String permission) =>
+      _adminPermissionsLoaded && (_adminPermissions[permission] ?? true);
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -224,36 +250,17 @@ class _AdminHomePageState extends State<AdminHomePage>
 
   Future<void> _fetchPendingFinancialReceiptsCount() async {
     try {
-      final response = await supabase
-          .from('financial_records')
-          .select('id, status, day, month, year, receipt_url');
-
-      final allRecords = List<Map<String, dynamic>>.from(response as List);
-      final today = DateTime.now();
-      final todayDate = DateTime(today.year, today.month, today.day);
-
-      final openRecords = allRecords.where((record) {
-        final status = record['status']?.toString().trim().toLowerCase() ?? '';
-        return status != 'approved';
-      }).toList();
-
-      final overdueCount = openRecords.where((record) {
-        final day = int.tryParse(record['day']?.toString() ?? '') ?? 1;
-        final month =
-            int.tryParse(record['month']?.toString() ?? '') ?? today.month;
-        final year =
-            int.tryParse(record['year']?.toString() ?? '') ?? today.year;
-        final dueDate = DateTime(year, month, day);
-        return dueDate.isBefore(todayDate);
-      }).length;
-
-      final pendingReceiptCount = openRecords.where((record) {
-        final status = record['status']?.toString().trim().toLowerCase() ?? '';
-        final receiptUrl = record['receipt_url']?.toString().trim() ?? '';
-        return status == 'pending' && receiptUrl.isNotEmpty;
-      }).length;
-
-      final pendingCount = openRecords.length;
+      await OrganizationContextService.instance.initialize();
+      final organizationId = OrganizationContextService.instance.currentId;
+      final response = await supabase.rpc(
+        'get_admin_financial_counts',
+        params: {'p_organization_id': organizationId},
+      );
+      final counts = Map<String, dynamic>.from((response as List).first as Map);
+      final pendingCount = (counts['pending_count'] as num?)?.toInt() ?? 0;
+      final overdueCount = (counts['overdue_count'] as num?)?.toInt() ?? 0;
+      final pendingReceiptCount =
+          (counts['pending_receipt_count'] as num?)?.toInt() ?? 0;
 
       if (mounted) {
         setState(() {

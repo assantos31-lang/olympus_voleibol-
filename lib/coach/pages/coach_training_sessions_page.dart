@@ -71,16 +71,8 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
   String _filtroStatus = 'todos';
   String _filtroCoachId = 'todos';
   late String _filtroTipoEvento;
-  Map<String, int> _typeCounts = {
-    'treino': 0,
-    'campeonato': 0,
-    'liga': 0,
-  };
-  Map<String, int> _statusCounts = {
-    'accepted': 0,
-    'rejected': 0,
-    'pending': 0,
-  };
+  Map<String, int> _typeCounts = {'treino': 0, 'campeonato': 0, 'liga': 0};
+  Map<String, int> _statusCounts = {'accepted': 0, 'rejected': 0, 'pending': 0};
 
   @override
   void initState() {
@@ -395,19 +387,17 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
     if (eventIds.isEmpty) return {};
     final counts = <String, Map<String, int>>{
       for (final eventId in eventIds)
-        eventId: {
-          'accepted': 0,
-          'rejected': 0,
-          'pending': 0,
-        },
+        eventId: {'accepted': 0, 'rejected': 0, 'pending': 0},
     };
     final response = await _supabase
         .from('convocations')
         .select('event_id, status, event_role')
         .inFilter('event_id', eventIds);
     for (final row in List<Map<String, dynamic>>.from(response as List)) {
-      final role =
-          (row['event_role'] ?? 'athlete').toString().trim().toLowerCase();
+      final role = (row['event_role'] ?? 'athlete')
+          .toString()
+          .trim()
+          .toLowerCase();
       if (role == 'coach') continue;
       final eventId = (row['event_id'] ?? '').toString();
       final eventCounts = counts[eventId];
@@ -522,6 +512,26 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
           .toSet()
           .toList();
 
+      // The planning assignment is authoritative even when the coach's
+      // convocation is missing from a cached or partially loaded response.
+      final assignedPlanningEventIds = <String>{};
+      try {
+        final assignedRows = await _supabase
+            .from('training_planning_workflows')
+            .select('event_id')
+            .eq('assigned_coach_id', user.id)
+            .inFilter('status', ['enabled', 'published'])
+            .timeout(const Duration(seconds: 15));
+        for (final row in List<Map<String, dynamic>>.from(assignedRows)) {
+          final eventId = (row['event_id'] ?? '').toString();
+          if (eventId.isNotEmpty) assignedPlanningEventIds.add(eventId);
+        }
+      } catch (error) {
+        debugPrint(
+          'Não foi possível carregar atribuições de planejamento: $error',
+        );
+      }
+
       final plannedEventIds = <String>{};
       if (_mostrarTodosPlanejamentos) {
         try {
@@ -529,11 +539,14 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
               .from('training_plan_blocks')
               .select('event_id, coach_id');
           if (_visibleCoachIds.isNotEmpty) {
-            plannedQuery =
-                plannedQuery.inFilter('coach_id', _visibleCoachIds.toList());
+            plannedQuery = plannedQuery.inFilter(
+              'coach_id',
+              _visibleCoachIds.toList(),
+            );
           }
-          final plannedRows =
-              await plannedQuery.timeout(const Duration(seconds: 15));
+          final plannedRows = await plannedQuery.timeout(
+            const Duration(seconds: 15),
+          );
 
           for (final row in List<Map<String, dynamic>>.from(plannedRows)) {
             final eventId = (row['event_id'] ?? '').toString();
@@ -555,8 +568,9 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
               .eq('event_role', 'coach')
               .inFilter('user_id', _visibleCoachIds.toList())
               .timeout(const Duration(seconds: 15));
-          for (final row
-              in List<Map<String, dynamic>>.from(visibleConvocations)) {
+          for (final row in List<Map<String, dynamic>>.from(
+            visibleConvocations,
+          )) {
             final eventId = (row['event_id'] ?? '').toString();
             if (eventId.isNotEmpty) coordinatorEventIds.add(eventId);
           }
@@ -567,6 +581,7 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
 
       final eventIds = <String>{
         ...ownEventIds,
+        ...assignedPlanningEventIds,
         if (_mostrarTodosPlanejamentos) ...plannedEventIds,
         if (_mostrarTodosPlanejamentos) ...coordinatorEventIds,
       }.toList();
@@ -592,8 +607,9 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
               .inFilter('event_id', eventIds)
               .timeout(const Duration(seconds: 15));
 
-          for (final row
-              in List<Map<String, dynamic>>.from(assignedCoachRows)) {
+          for (final row in List<Map<String, dynamic>>.from(
+            assignedCoachRows,
+          )) {
             final eventId = (row['event_id'] ?? '').toString();
             final coachId = (row['user_id'] ?? '').toString();
             if (eventId.isEmpty || coachId.isEmpty) continue;
@@ -638,12 +654,16 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
 
       final eventsById = <String, Map<String, dynamic>>{};
       if (eventIds.isNotEmpty) {
-        final eventRows = await _supabase.from('events').select('''
+        final eventRows = await _supabase
+            .from('events')
+            .select('''
               id, event_name, event_type, event_date, event_time,
               event_end_time, gender, championship_name, street,
               street_number, neighborhood, city, state, cep, latitude,
               longitude, allow_checkin, enable_ride_logistics
-            ''').inFilter('id', eventIds).timeout(const Duration(seconds: 15));
+            ''')
+            .inFilter('id', eventIds)
+            .timeout(const Duration(seconds: 15));
         for (final row in List<Map<String, dynamic>>.from(eventRows)) {
           eventsById[(row['id'] ?? '').toString()] = row;
         }
@@ -657,8 +677,10 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
         if (rawEvent == null) continue;
 
         final event = Map<String, dynamic>.from(rawEvent);
-        final eventType =
-            (event['event_type'] ?? '').toString().toLowerCase().trim();
+        final eventType = (event['event_type'] ?? '')
+            .toString()
+            .toLowerCase()
+            .trim();
 
         if (!_isTipoEventoSuportado(eventType)) continue;
 
@@ -678,10 +700,12 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
         event['normalized_event_type'] = _normalizarTipoEvento(eventType);
         event['is_own_coach_event'] = isOwnCoachEvent;
         event['view_only_planning'] =
-            !isOwnCoachEvent && assignment?.isCoordinator != true;
+            !isOwnCoachEvent &&
+            !assignedPlanningEventIds.contains(eventId) &&
+            assignment?.isCoordinator != true;
         final eventCoachIds =
             coachIdsByEventId[eventId]?.where((id) => id.isNotEmpty).toList() ??
-                <String>[];
+            <String>[];
         final eventCoachNames = eventCoachIds
             .map((id) => coachNameById[id] ?? 'Treinador')
             .where((name) => name.trim().isNotEmpty)
@@ -690,16 +714,14 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
         event['coach_ids'] = eventCoachIds;
         event['coach_names'] = eventCoachNames;
         event['coach_options'] = eventCoachIds
-            .map((id) => {
-                  'id': id,
-                  'name': coachNameById[id] ?? 'Treinador',
-                })
+            .map((id) => {'id': id, 'name': coachNameById[id] ?? 'Treinador'})
             .toList();
 
         if (isOwnCoachEvent) {
           event['convocation_id'] = ownConvocation['id'];
-          final currentStatus =
-              _normalizarStatusConvocacao(ownConvocation['status']);
+          final currentStatus = _normalizarStatusConvocacao(
+            ownConvocation['status'],
+          );
           event['convocation_status'] = 'accepted';
           if (currentStatus != 'accepted') {
             final convocationId = (ownConvocation['id'] ?? '').toString();
@@ -718,8 +740,8 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
       if (convocacoesParaAceitar.isNotEmpty) {
         await _supabase
             .from('convocations')
-            .update({'status': 'accepted', 'justification': null}).inFilter(
-                'id', convocacoesParaAceitar);
+            .update({'status': 'accepted', 'justification': null})
+            .inFilter('id', convocacoesParaAceitar);
       }
 
       final loadedEventIds = treinos.map((e) => e['id'].toString()).toList();
@@ -737,8 +759,8 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
         treino['athlete_status_counts'] =
             athleteCounts[id] ?? {'accepted': 0, 'rejected': 0, 'pending': 0};
         treino['has_planning'] = eventsWithPlanning.contains(id);
-        treino['plan_author_ids'] =
-            (planAuthorsByEvent[id] ?? const <String>{}).toList();
+        treino['plan_author_ids'] = (planAuthorsByEvent[id] ?? const <String>{})
+            .toList();
       }
 
       if (loadedEventIds.isNotEmpty) {
@@ -759,8 +781,9 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
           }
         } catch (_) {
           for (final treino in treinos) {
-            treino['planning_status'] =
-                treino['has_planning'] == true ? 'published' : 'pending';
+            treino['planning_status'] = treino['has_planning'] == true
+                ? 'published'
+                : 'pending';
           }
         }
       }
@@ -773,10 +796,11 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
       setState(() {
         _treinos = treinos;
         if (_filtroCoachId != 'todos' &&
-            !_treinos.any((treino) =>
-                ((treino['coach_ids'] as List?) ?? const [])
-                    .map((id) => id.toString())
-                    .contains(_filtroCoachId))) {
+            !_treinos.any(
+              (treino) => ((treino['coach_ids'] as List?) ?? const [])
+                  .map((id) => id.toString())
+                  .contains(_filtroCoachId),
+            )) {
           _filtroCoachId = 'todos';
         }
         _aplicarFiltros();
@@ -917,11 +941,7 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
   }
 
   void _atualizarResumoStatus() {
-    final typeCounts = {
-      'treino': 0,
-      'campeonato': 0,
-      'liga': 0,
-    };
+    final typeCounts = {'treino': 0, 'campeonato': 0, 'liga': 0};
 
     final baseResumo = _getTreinosBaseFiltro().where((evento) {
       if (!_mostrarTodosPlanejamentos || _filtroCoachId == 'todos') {
@@ -952,8 +972,9 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
       );
       return tipo == _filtroTipoEvento;
     })) {
-      final status =
-          (evento['convocation_status'] ?? 'pending').toString().toLowerCase();
+      final status = (evento['convocation_status'] ?? 'pending')
+          .toString()
+          .toLowerCase();
       if (counts.containsKey(status)) {
         counts[status] = counts[status]! + 1;
       }
@@ -1016,8 +1037,9 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
     }
 
     lista.sort((a, b) {
-      final comparison =
-          _parseEventDateTime(a).compareTo(_parseEventDateTime(b));
+      final comparison = _parseEventDateTime(
+        a,
+      ).compareTo(_parseEventDateTime(b));
       return widget.agendaMode && _showPastEvents ? -comparison : comparison;
     });
 
@@ -1199,10 +1221,7 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
         'bloqueado': false,
       };
     } catch (_) {
-      return {
-        'disponivel': false,
-        'mensagem': 'Erro ao verificar horário',
-      };
+      return {'disponivel': false, 'mensagem': 'Erro ao verificar horário'};
     }
   }
 
@@ -1618,8 +1637,10 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
       final eventId = evento['id'];
 
       if (aceitar) {
-        final tipoEvento =
-            (evento['event_type'] ?? '').toString().toLowerCase().trim();
+        final tipoEvento = (evento['event_type'] ?? '')
+            .toString()
+            .toLowerCase()
+            .trim();
         final rideEnabled = evento['enable_ride_logistics'] == true;
 
         if (tipoEvento == 'campeonato' && rideEnabled) {
@@ -1741,7 +1762,8 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
     const double raioTerra = 6371000;
     final dLat = _degToRad(lat2 - lat1);
     final dLon = _degToRad(lon2 - lon1);
-    final a = sin(dLat / 2) * sin(dLat / 2) +
+    final a =
+        sin(dLat / 2) * sin(dLat / 2) +
         cos(_degToRad(lat1)) *
             cos(_degToRad(lat2)) *
             sin(dLon / 2) *
@@ -1823,13 +1845,16 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
         return;
       }
 
-      final res = await _supabase.rpc('do_checkin', params: {
-        'p_event_id': evento['id'],
-        'p_event_lat': eventLat,
-        'p_event_lng': eventLng,
-        'p_check_lat': pos.latitude,
-        'p_check_lng': pos.longitude,
-      });
+      final res = await _supabase.rpc(
+        'do_checkin',
+        params: {
+          'p_event_id': evento['id'],
+          'p_event_lat': eventLat,
+          'p_event_lng': eventLng,
+          'p_check_lat': pos.latitude,
+          'p_check_lng': pos.longitude,
+        },
+      );
 
       final ok = res?['ok'] == true;
       final st = (res?['status'] ?? '').toString();
@@ -1865,10 +1890,7 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
         ),
         label: Text(
           _isVisaoGeral ? 'Voltar para o mês atual' : 'Ativar visão geral',
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-          ),
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
         ),
         style: ElevatedButton.styleFrom(
           backgroundColor: _isVisaoGeral ? olympusGold : Colors.white,
@@ -1926,11 +1948,7 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
             child: Row(
               children: [
-                Icon(
-                  icon,
-                  size: 14,
-                  color: olympusGold,
-                ),
+                Icon(icon, size: 14, color: olympusGold),
                 const SizedBox(width: 4),
                 Text(
                   hint,
@@ -2536,11 +2554,7 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
     if (widget.agendaMode) return _buildAgendaFilters();
     final branding = OlympusBrandingController.instance.branding;
     final primary = branding.primaryColor;
-    final secondary = Color.lerp(
-      primary,
-      branding.backgroundColor,
-      0.18,
-    )!;
+    final secondary = Color.lerp(primary, branding.backgroundColor, 0.18)!;
     return LayoutBuilder(
       builder: (context, constraints) {
         final mobile = constraints.maxWidth < 600;
@@ -2573,8 +2587,9 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
                             : 'Ativar visão geral',
                         onPressed: _alternarVisaoGeral,
                         style: IconButton.styleFrom(
-                          backgroundColor:
-                              _isVisaoGeral ? olympusGold : Colors.white,
+                          backgroundColor: _isVisaoGeral
+                              ? olympusGold
+                              : Colors.white,
                           foregroundColor: olympusBlue,
                         ),
                         icon: Icon(
@@ -2659,8 +2674,9 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
                             fontWeight: _filtroMes == mes
                                 ? FontWeight.bold
                                 : FontWeight.normal,
-                            color:
-                                _filtroMes == mes ? olympusBlue : Colors.black,
+                            color: _filtroMes == mes
+                                ? olympusBlue
+                                : Colors.black,
                           ),
                         ),
                       );
@@ -2764,11 +2780,7 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
       return ChoiceChip(
         selected: selected,
         showCheckmark: false,
-        avatar: Icon(
-          icon,
-          size: 16,
-          color: olympusBlue,
-        ),
+        avatar: Icon(icon, size: 16, color: olympusBlue),
         label: Text(label),
         onSelected: (_) => onTap(),
         selectedColor: olympusGold,
@@ -2822,10 +2834,8 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
           child: Text('Treinadores da minha equipe'),
         ),
         ...coaches.map(
-          (coach) => DropdownMenuItem(
-            value: coach.key,
-            child: Text(coach.value),
-          ),
+          (coach) =>
+              DropdownMenuItem(value: coach.key, child: Text(coach.value)),
         ),
       ],
       onChanged: (valor) {
@@ -2837,10 +2847,10 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
     );
   }
 
-  Future<void> _abrirDetalheTreino(Map<String, dynamic> treino) async {
+  bool _podeEditarPlanejamento(Map<String, dynamic> treino) {
     final currentUserId = _supabase.auth.currentUser?.id ?? '';
-    final assignedPlannerId =
-        (treino['assigned_planning_coach_id'] ?? '').toString();
+    final assignedPlannerId = (treino['assigned_planning_coach_id'] ?? '')
+        .toString();
     final authorIds = ((treino['plan_author_ids'] as List?) ?? const [])
         .map((id) => id.toString())
         .where((id) => id.isNotEmpty)
@@ -2848,8 +2858,22 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
     final effectivePlannerId = assignedPlannerId.isNotEmpty
         ? assignedPlannerId
         : (authorIds.isNotEmpty ? authorIds.first : '');
-    final viewOnly = treino['view_only_planning'] == true ||
-        (effectivePlannerId.isNotEmpty && effectivePlannerId != currentUserId);
+    return currentUserId.isNotEmpty &&
+        treino['view_only_planning'] != true &&
+        (effectivePlannerId.isEmpty || effectivePlannerId == currentUserId);
+  }
+
+  Future<void> _abrirDetalheTreino(Map<String, dynamic> treino) async {
+    final assignedPlannerId = (treino['assigned_planning_coach_id'] ?? '')
+        .toString();
+    final authorIds = ((treino['plan_author_ids'] as List?) ?? const [])
+        .map((id) => id.toString())
+        .where((id) => id.isNotEmpty)
+        .toList();
+    final effectivePlannerId = assignedPlannerId.isNotEmpty
+        ? assignedPlannerId
+        : (authorIds.isNotEmpty ? authorIds.first : '');
+    final viewOnly = !_podeEditarPlanejamento(treino);
     if (viewOnly) {
       await TrainingPlanReadonlySheet.show(
         context,
@@ -2930,10 +2954,13 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
         ),
       );
       if (selected == null) return;
-      await _supabase.rpc('enable_training_planning_v1', params: {
-        'p_event_id': (treino['id'] ?? '').toString(),
-        'p_coach_id': selected.userId,
-      });
+      await _supabase.rpc(
+        'enable_training_planning_v1',
+        params: {
+          'p_event_id': (treino['id'] ?? '').toString(),
+          'p_coach_id': selected.userId,
+        },
+      );
       try {
         await _supabase.functions.invoke(
           'send-push-notification',
@@ -2964,9 +2991,10 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
 
   Future<void> _publicarPlanejamento(Map<String, dynamic> treino) async {
     try {
-      await _supabase.rpc('publish_training_planning_v1', params: {
-        'p_event_id': (treino['id'] ?? '').toString(),
-      });
+      await _supabase.rpc(
+        'publish_training_planning_v1',
+        params: {'p_event_id': (treino['id'] ?? '').toString()},
+      );
       try {
         await _supabase.functions.invoke(
           'send-event-notification',
@@ -2996,7 +3024,8 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
       MaterialPageRoute(
         builder: (_) => tipoEvento == 'campeonato'
             ? championship_scout.CoachChampionshipScoutEvaluationPage(
-                treino: treino)
+                treino: treino,
+              )
             : CoachQuickAthleteEvaluationPage(treino: treino),
       ),
     );
@@ -3042,9 +3071,7 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
     );
   }
 
-  Future<void> _mostrarConfirmacoesTreino(
-    Map<String, dynamic> treino,
-  ) async {
+  Future<void> _mostrarConfirmacoesTreino(Map<String, dynamic> treino) async {
     final eventId = (treino['id'] ?? '').toString().trim();
     if (eventId.isEmpty) {
       _showError('Não foi possível identificar este treino.');
@@ -3055,9 +3082,8 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
     showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogContext) => Center(
-        child: CircularProgressIndicator(color: olympusGold),
-      ),
+      builder: (dialogContext) =>
+          Center(child: CircularProgressIndicator(color: olympusGold)),
     );
 
     try {
@@ -3065,30 +3091,34 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
         'get_agenda_event_convocados',
         params: {'p_event_id': eventId},
       );
-      final participantes = (response as List<dynamic>)
-          .map((item) => Map<String, dynamic>.from(item as Map))
-          .where((participante) {
-        final tipo =
-            (participante['user_type'] ?? '').toString().trim().toLowerCase();
-        // Perfis antigos de atletas foram gravados como `member`. Eles também
-        // são convocados e não podem desaparecer da lista de confirmações.
-        return tipo == 'athlete' ||
-            tipo == 'atleta' ||
-            tipo == 'member' ||
-            tipo == 'membro';
-      }).toList()
-        ..sort((a, b) {
-          const ordem = {'accepted': 0, 'pending': 1, 'rejected': 2};
-          final statusA = _normalizarStatusConvocacao(a['status']);
-          final statusB = _normalizarStatusConvocacao(b['status']);
-          final porStatus = (ordem[statusA] ?? 1).compareTo(
-            ordem[statusB] ?? 1,
-          );
-          if (porStatus != 0) return porStatus;
-          return (a['full_name'] ?? '').toString().toLowerCase().compareTo(
+      final participantes =
+          (response as List<dynamic>)
+              .map((item) => Map<String, dynamic>.from(item as Map))
+              .where((participante) {
+                final tipo = (participante['user_type'] ?? '')
+                    .toString()
+                    .trim()
+                    .toLowerCase();
+                // Perfis antigos de atletas foram gravados como `member`. Eles também
+                // são convocados e não podem desaparecer da lista de confirmações.
+                return tipo == 'athlete' ||
+                    tipo == 'atleta' ||
+                    tipo == 'member' ||
+                    tipo == 'membro';
+              })
+              .toList()
+            ..sort((a, b) {
+              const ordem = {'accepted': 0, 'pending': 1, 'rejected': 2};
+              final statusA = _normalizarStatusConvocacao(a['status']);
+              final statusB = _normalizarStatusConvocacao(b['status']);
+              final porStatus = (ordem[statusA] ?? 1).compareTo(
+                ordem[statusB] ?? 1,
+              );
+              if (porStatus != 0) return porStatus;
+              return (a['full_name'] ?? '').toString().toLowerCase().compareTo(
                 (b['full_name'] ?? '').toString().toLowerCase(),
               );
-        });
+            });
 
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pop();
@@ -3188,13 +3218,13 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
                         final cor = aceitou
                             ? olympusSuccess
                             : recusou
-                                ? olympusDanger
-                                : olympusWarning;
+                            ? olympusDanger
+                            : olympusWarning;
                         final rotulo = aceitou
                             ? 'Aceitou'
                             : recusou
-                                ? 'Recusou'
-                                : 'Pendente';
+                            ? 'Recusou'
+                            : 'Pendente';
                         final justificativa =
                             (participante['justification'] ?? '')
                                 .toString()
@@ -3218,8 +3248,8 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
                                     aceitou
                                         ? Icons.check_circle_rounded
                                         : recusou
-                                            ? Icons.cancel_rounded
-                                            : Icons.schedule_rounded,
+                                        ? Icons.cancel_rounded
+                                        : Icons.schedule_rounded,
                                     color: cor,
                                   ),
                                   const SizedBox(width: 10),
@@ -3284,28 +3314,34 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
     final tipoColor = _colorTipoEvento(tipoEvento);
     final tipoIcon = _iconTipoEvento(tipoEvento);
     final genero = (treino['gender'] ?? '').toString();
-    final coachNames = ((treino['coach_names'] as List?) ?? const [])
-        .map((name) => name.toString().trim())
-        .where((name) => name.isNotEmpty)
-        .toSet()
-        .toList()
-      ..sort();
+    final coachNames =
+        ((treino['coach_names'] as List?) ?? const [])
+            .map((name) => name.toString().trim())
+            .where((name) => name.isNotEmpty)
+            .toSet()
+            .toList()
+          ..sort();
     final coachLabel = coachNames.isEmpty
         ? ''
         : coachNames.length == 1
-            ? coachNames.first
-            : coachNames.take(2).join(', ') +
-                (coachNames.length > 2 ? ' +${coachNames.length - 2}' : '');
+        ? coachNames.first
+        : coachNames.take(2).join(', ') +
+              (coachNames.length > 2 ? ' +${coachNames.length - 2}' : '');
     final endereco = _formatarEndereco(treino);
     final hasPlanning = treino['has_planning'] == true;
     final viewOnlyPlanning = treino['view_only_planning'] == true;
+    final canEditPlanning = _podeEditarPlanejamento(treino);
     final athleteCounts = Map<String, int>.from(
       treino['athlete_status_counts'] as Map? ?? const <String, int>{},
     );
 
     return Container(
-      margin:
-          EdgeInsets.fromLTRB(isMobile ? 12 : 16, 0, isMobile ? 12 : 16, 12),
+      margin: EdgeInsets.fromLTRB(
+        isMobile ? 12 : 16,
+        0,
+        isMobile ? 12 : 16,
+        12,
+      ),
       child: Material(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
@@ -3356,10 +3392,7 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
                   if (_canViewConfirmations)
                     PopupMenuButton<String>(
                       tooltip: 'Opções do treino',
-                      icon: Icon(
-                        Icons.more_vert_rounded,
-                        color: olympusBlue,
-                      ),
+                      icon: Icon(Icons.more_vert_rounded, color: olympusBlue),
                       onSelected: (value) {
                         if (value == 'confirmacoes') {
                           _mostrarConfirmacoesTreino(treino);
@@ -3402,9 +3435,7 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
                   decoration: BoxDecoration(
                     color: olympusBlue.withOpacity(0.06),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: olympusBlue.withOpacity(0.10),
-                    ),
+                    border: Border.all(color: olympusBlue.withOpacity(0.10)),
                   ),
                   child: Row(
                     children: [
@@ -3521,29 +3552,29 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
-                    onPressed: widget.agendaMode && !hasPlanning
-                        ? null
-                        : () => _abrirDetalheTreino(treino),
+                    onPressed: hasPlanning || canEditPlanning
+                        ? () => _abrirDetalheTreino(treino)
+                        : null,
                     icon: Icon(
                       viewOnlyPlanning || hasPlanning
                           ? Icons.menu_book_outlined
                           : Icons.add_task_rounded,
                     ),
-                    label: Text(widget.agendaMode
-                        ? hasPlanning
-                            ? 'Ver planejamento'
-                            : 'Planejamento pendente'
-                        : viewOnlyPlanning
-                            ? 'Ver planejamento'
-                            : hasPlanning
-                                ? 'Abrir planejamento'
-                                : 'Criar planejamento'),
+                    label: Text(
+                      !hasPlanning
+                          ? canEditPlanning
+                                ? 'Criar planejamento'
+                                : 'Planejamento pendente'
+                          : canEditPlanning
+                          ? 'Abrir planejamento'
+                          : 'Ver planejamento',
+                    ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: viewOnlyPlanning
                           ? olympusBlue
                           : hasPlanning
-                              ? olympusSuccess
-                              : const Color(0xFFE67E22),
+                          ? olympusSuccess
+                          : const Color(0xFFE67E22),
                       foregroundColor: Colors.white,
                       padding: EdgeInsets.symmetric(
                         vertical: isMobile ? 11 : 12,
@@ -3634,81 +3665,78 @@ class _CoachTrainingSessionsPageState extends State<CoachTrainingSessionsPage> {
                 child: _loading
                     ? const Center(child: CircularProgressIndicator())
                     : _error != null
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Container(
-                                constraints:
-                                    const BoxConstraints(maxWidth: 360),
-                                padding: const EdgeInsets.all(18),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withOpacity(0.94),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: olympusDanger.withOpacity(0.18),
-                                  ),
-                                ),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(
-                                      Icons.cloud_off_rounded,
-                                      color: olympusDanger,
-                                      size: 34,
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Text(
-                                      _error!,
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                        color: olympusText,
-                                        fontWeight: FontWeight.w700,
-                                        height: 1.3,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 14),
-                                    FilledButton.icon(
-                                      onPressed: _buscarTreinosDoTecnico,
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor: olympusBlue,
-                                      ),
-                                      icon: const Icon(Icons.refresh_rounded),
-                                      label: const Text('Tentar novamente'),
-                                    ),
-                                  ],
-                                ),
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Container(
+                            constraints: const BoxConstraints(maxWidth: 360),
+                            padding: const EdgeInsets.all(18),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.94),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: olympusDanger.withOpacity(0.18),
                               ),
                             ),
-                          )
-                        : _treinosFiltrados.isEmpty
-                            ? Center(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(24),
-                                  child: Text(
-                                    widget.lockTipoEvento
-                                        ? 'Nenhum ${_labelTipoEvento(_filtroTipoEvento).toLowerCase()} encontrado para os filtros atuais.'
-                                        : 'Nenhum evento encontrado para os filtros atuais.',
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      color: Color(0xFF53657B),
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.cloud_off_rounded,
+                                  color: olympusDanger,
+                                  size: 34,
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  _error!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: olympusText,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.3,
                                   ),
                                 ),
-                              )
-                            : RefreshIndicator(
-                                onRefresh: _buscarTreinosDoTecnico,
-                                child: ListView.builder(
-                                  padding: const EdgeInsets.only(bottom: 24),
-                                  itemCount: _treinosFiltrados.length,
-                                  itemBuilder: (context, index) {
-                                    return _buildTreinoCard(
-                                      _treinosFiltrados[index],
-                                    );
-                                  },
+                                const SizedBox(height: 14),
+                                FilledButton.icon(
+                                  onPressed: _buscarTreinosDoTecnico,
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: olympusBlue,
+                                  ),
+                                  icon: const Icon(Icons.refresh_rounded),
+                                  label: const Text('Tentar novamente'),
                                 ),
-                              ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    : _treinosFiltrados.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            widget.lockTipoEvento
+                                ? 'Nenhum ${_labelTipoEvento(_filtroTipoEvento).toLowerCase()} encontrado para os filtros atuais.'
+                                : 'Nenhum evento encontrado para os filtros atuais.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Color(0xFF53657B),
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      )
+                    : RefreshIndicator(
+                        onRefresh: _buscarTreinosDoTecnico,
+                        child: ListView.builder(
+                          padding: const EdgeInsets.only(bottom: 24),
+                          itemCount: _treinosFiltrados.length,
+                          itemBuilder: (context, index) {
+                            return _buildTreinoCard(_treinosFiltrados[index]);
+                          },
+                        ),
+                      ),
               ),
             ],
           ),
